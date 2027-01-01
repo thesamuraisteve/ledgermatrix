@@ -5,7 +5,7 @@ import type {
   MonthlyCashFlowPoint
 } from '../types.js';
 import type { CategorySpendSlice } from '../core/budget.js';
-import { formatMoney } from '../core/money.js';
+import { formatAxisMoney, formatMoney } from '../core/money.js';
 
 function escapeAttr(str: string): string {
   return str
@@ -15,6 +15,49 @@ function escapeAttr(str: string): string {
     .replace(/>/g, '&gt;');
 }
 
+interface AxisScale {
+  min: number;
+  max: number;
+  ticks: number[];
+}
+
+/**
+ * Compute clean, round tick values (in integer cents) for Cartesian SVG chart Y-axes.
+ * Guarantees uniform intervals like $0, $250, $500, $750, $1k or $0, $5k, $10k, $15k, $20k.
+ */
+function computeNiceAxisScale(rawMin: number, rawMax: number, intervals = 4): AxisScale {
+  const safeMin = Math.min(0, Number.isFinite(rawMin) ? rawMin : 0);
+  const safeMax = Math.max(100_00, Number.isFinite(rawMax) ? rawMax : 100_00);
+  const span = Math.max(100_00, safeMax - safeMin);
+
+  // Compute nice step in whole currency units (dollars), then convert back to cents
+  const rawStepUnits = span / 100 / intervals;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(Math.max(1, rawStepUnits))));
+  const normalized = rawStepUnits / magnitude;
+
+  let niceFactor = 10;
+  if (normalized <= 1) niceFactor = 1;
+  else if (normalized <= 2) niceFactor = 2;
+  else if (normalized <= 2.5) niceFactor = 2.5;
+  else if (normalized <= 5) niceFactor = 5;
+
+  const stepCents = Math.max(25_00, Math.round(niceFactor * magnitude * 100));
+  const niceMin = safeMin < 0 ? Math.floor(safeMin / stepCents) * stepCents : 0;
+  const niceMax = Math.max(niceMin + stepCents * intervals, Math.ceil(safeMax / stepCents) * stepCents);
+
+  const ticks: number[] = [];
+  const totalSteps = Math.round((niceMax - niceMin) / stepCents);
+  const stride = totalSteps > 6 ? 2 : 1;
+  for (let i = 0; i <= totalSteps; i += stride) {
+    ticks.push(niceMin + i * stepCents);
+  }
+  if (ticks[ticks.length - 1] !== niceMax) {
+    ticks.push(niceMax);
+  }
+
+  return { min: niceMin, max: niceMax, ticks };
+}
+
 /**
  * 1. Monthly Cash-Flow Bar Chart (Income vs Expense bars + Net Savings trend line)
  */
@@ -22,13 +65,14 @@ export function renderCashFlowBarChart(
   points: readonly MonthlyCashFlowPoint[],
   currency: CurrencyCode
 ): string {
-  if (points.length === 0) {
-    return `<div class="chart-empty">Add transactions to visualize monthly cash flow.</div>`;
+  const hasActivity = points.some((p) => p.incomeCents > 0 || p.expenseCents > 0);
+  if (points.length === 0 || !hasActivity) {
+    return `<div class="chart-empty">Add income or expenses to visualize your 6-month cash-flow trend.</div>`;
   }
 
   const width = 620;
-  const height = 250;
-  const pad = { top: 24, right: 20, bottom: 38, left: 66 };
+  const height = 252;
+  const pad = { top: 22, right: 20, bottom: 38, left: 60 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -36,18 +80,18 @@ export function renderCashFlowBarChart(
     100_00,
     ...points.map((p) => Math.max(p.incomeCents, p.expenseCents, Math.abs(p.netCents)))
   );
-  const niceMax = Math.ceil(maxVal / 100_000) * 100_000 || maxVal * 1.15;
+  const scale = computeNiceAxisScale(0, maxVal, 4);
+  const range = scale.max - scale.min || 1;
 
-  const yOf = (cents: number) => pad.top + plotH - (Math.max(0, cents) / niceMax) * plotH;
+  const yOf = (cents: number) => pad.top + plotH - ((Math.max(scale.min, cents) - scale.min) / range) * plotH;
 
   // Gridlines
   const gridLines: string[] = [];
-  for (let i = 0; i <= 4; i++) {
-    const val = (niceMax * i) / 4;
+  for (const val of scale.ticks) {
     const y = yOf(val);
     gridLines.push(
-      `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" class="svg-grid" />`,
-      `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="svg-axis-label">${escapeAttr(formatMoney(val, currency, { compact: true }))}</text>`
+      `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" class="${val === 0 ? 'svg-axis-base' : 'svg-grid'}" />`,
+      `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="svg-axis-label tabular">${escapeAttr(formatAxisMoney(val, currency))}</text>`
     );
   }
 
@@ -60,24 +104,24 @@ export function renderCashFlowBarChart(
   points.forEach((p, idx) => {
     const cx = pad.left + slotW * idx + slotW / 2;
     const incY = yOf(p.incomeCents);
-    const incH = Math.max(1, pad.top + plotH - incY);
+    const incH = Math.max(p.incomeCents > 0 ? 2 : 0, pad.top + plotH - incY);
     const expY = yOf(p.expenseCents);
-    const expH = Math.max(1, pad.top + plotH - expY);
+    const expH = Math.max(p.expenseCents > 0 ? 2 : 0, pad.top + plotH - expY);
     const netY = yOf(Math.max(0, p.netCents));
 
-    const tooltip = `${p.label} • Income: ${formatMoney(p.incomeCents, currency)} • Expense: ${formatMoney(p.expenseCents, currency)} • Net: ${formatMoney(p.netCents, currency, { signed: true })}`;
+    const tooltip = `${p.label} · Income: ${formatMoney(p.incomeCents, currency)} · Expense: ${formatMoney(p.expenseCents, currency)} · Net: ${formatMoney(p.netCents, currency, { signed: true })}`;
 
     bars.push(
       `<g class="chart-bar-group" data-tooltip="${escapeAttr(tooltip)}">`,
-      `<rect x="${(cx - barW - 2).toFixed(1)}" y="${incY.toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="4" class="bar-income"><title>${escapeAttr(tooltip)}</title></rect>`,
-      `<rect x="${(cx + 2).toFixed(1)}" y="${expY.toFixed(1)}" width="${barW.toFixed(1)}" height="${expH.toFixed(1)}" rx="4" class="bar-expense"><title>${escapeAttr(tooltip)}</title></rect>`,
+      `<rect x="${(cx - barW - 2.5).toFixed(1)}" y="${incY.toFixed(1)}" width="${barW.toFixed(1)}" height="${incH.toFixed(1)}" rx="4" class="bar-income"><title>${escapeAttr(tooltip)}</title></rect>`,
+      `<rect x="${(cx + 2.5).toFixed(1)}" y="${expY.toFixed(1)}" width="${barW.toFixed(1)}" height="${expH.toFixed(1)}" rx="4" class="bar-expense"><title>${escapeAttr(tooltip)}</title></rect>`,
       `<text x="${cx.toFixed(1)}" y="${height - 12}" text-anchor="middle" class="svg-axis-label">${escapeAttr(p.label)}</text>`,
       `</g>`
     );
 
     netCoords.push(`${cx.toFixed(1)},${netY.toFixed(1)}`);
     netDots.push(
-      `<circle cx="${cx.toFixed(1)}" cy="${netY.toFixed(1)}" r="4" class="net-dot" data-tooltip="${escapeAttr(tooltip)}"><title>${escapeAttr(tooltip)}</title></circle>`
+      `<circle cx="${cx.toFixed(1)}" cy="${netY.toFixed(1)}" r="4.2" class="net-dot" data-tooltip="${escapeAttr(tooltip)}"><title>${escapeAttr(tooltip)}</title></circle>`
     );
   });
 
@@ -164,7 +208,7 @@ export function renderSpendingDonutChart(
           <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" class="donut-track" stroke-width="24" />
           ${segments.join('')}
           <text x="${cx}" y="${cy - 6}" text-anchor="middle" class="donut-center-label">Total Spent</text>
-          <text x="${cx}" y="${cy + 16}" text-anchor="middle" class="donut-center-value">${escapeAttr(formatMoney(totalCents, currency, { compact: totalCents >= 10000000 }))}</text>
+          <text x="${cx}" y="${cy + 16}" text-anchor="middle" class="donut-center-value tabular">${escapeAttr(totalCents >= 10_000_00 ? formatAxisMoney(totalCents, currency) : formatMoney(totalCents, currency))}</text>
         </svg>
       </div>
       <div class="donut-legend">${legendItems}</div>
@@ -183,36 +227,39 @@ export function renderForecastLineChart(
     return `<div class="chart-empty">Configure forecast assumptions to generate a 12-month trajectory.</div>`;
   }
 
+  const allVals = points.flatMap((p) => [p.netWorthCents, p.investmentsCents, p.cashCents]);
+  const hasAnyBalance = allVals.some((v) => v !== 0);
+  if (!hasAnyBalance) {
+    return `<div class="chart-empty">Enter your current cash, investments, or monthly income to project your 12-month net worth.</div>`;
+  }
+
   const width = 660;
-  const height = 260;
-  const pad = { top: 22, right: 24, bottom: 36, left: 72 };
+  const height = 262;
+  const pad = { top: 22, right: 24, bottom: 36, left: 64 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
-  const allVals = points.flatMap((p) => [p.netWorthCents, p.investmentsCents, p.cashCents]);
-  const minVal = Math.min(0, ...allVals);
-  const maxVal = Math.max(100_00, ...allVals);
-  const span = Math.max(100_00, maxVal - minVal);
-  const paddedMax = maxVal + span * 0.08;
-  const paddedMin = minVal < 0 ? minVal - span * 0.08 : 0;
-  const range = paddedMax - paddedMin || 1;
+  const rawMin = Math.min(0, ...allVals);
+  const rawMax = Math.max(100_00, ...allVals);
+  const scale = computeNiceAxisScale(rawMin, rawMax, 4);
+  const range = scale.max - scale.min || 1;
 
   const xOf = (idx: number) => pad.left + (idx / (points.length - 1)) * plotW;
-  const yOf = (val: number) => pad.top + plotH - ((val - paddedMin) / range) * plotH;
+  const yOf = (val: number) => pad.top + plotH - ((val - scale.min) / range) * plotH;
 
   const grid: string[] = [];
-  for (let i = 0; i <= 4; i++) {
-    const val = paddedMin + (range * i) / 4;
+  for (const val of scale.ticks) {
     const y = yOf(val);
     grid.push(
-      `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" class="svg-grid" />`,
-      `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="svg-axis-label">${escapeAttr(formatMoney(val, currency, { compact: true }))}</text>`
+      `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" class="${val === 0 ? 'svg-axis-base' : 'svg-grid'}" />`,
+      `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="svg-axis-label tabular">${escapeAttr(formatAxisMoney(val, currency))}</text>`
     );
   }
 
   const nwPts = points.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.netWorthCents).toFixed(1)}`);
   const invPts = points.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.investmentsCents).toFixed(1)}`);
-  const areaPath = `M ${xOf(0).toFixed(1)},${(pad.top + plotH).toFixed(1)} L ${nwPts.join(' L ')} L ${xOf(points.length - 1).toFixed(1)},${(pad.top + plotH).toFixed(1)} Z`;
+  const baselineY = yOf(0).toFixed(1);
+  const areaPath = `M ${xOf(0).toFixed(1)},${baselineY} L ${nwPts.join(' L ')} L ${xOf(points.length - 1).toFixed(1)},${baselineY} Z`;
 
   const labels = points
     .map((p, i) => {
@@ -223,7 +270,7 @@ export function renderForecastLineChart(
 
   const dots = points
     .map((p, i) => {
-      const tip = `${p.month} • Net Worth: ${formatMoney(p.netWorthCents, currency)} • Investments: ${formatMoney(p.investmentsCents, currency)} • Cash: ${formatMoney(p.cashCents, currency)}`;
+      const tip = `${p.month} · Net Worth: ${formatMoney(p.netWorthCents, currency)} · Investments: ${formatMoney(p.investmentsCents, currency)} · Cash: ${formatMoney(p.cashCents, currency)}`;
       return `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(p.netWorthCents).toFixed(1)}" r="4" class="forecast-dot" data-tooltip="${escapeAttr(tip)}"><title>${escapeAttr(tip)}</title></circle>`;
     })
     .join('');
@@ -233,7 +280,7 @@ export function renderForecastLineChart(
       <svg viewBox="0 0 ${width} ${height}" class="svg-chart" role="img" aria-label="12-Month Net Worth Forecast">
         <defs>
           <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="var(--accent-emerald)" stop-opacity="0.34" />
+            <stop offset="0%" stop-color="var(--accent-emerald)" stop-opacity="0.32" />
             <stop offset="100%" stop-color="var(--accent-emerald)" stop-opacity="0.02" />
           </linearGradient>
         </defs>
@@ -254,6 +301,8 @@ export function renderForecastLineChart(
 
 /**
  * 4. Debt Payoff Comparison Curve (Snowball vs Avalanche)
+ * Renders shaded divergence zone, distinct dashed amber Snowball with ring markers,
+ * solid emerald Avalanche with filled markers, and payoff milestone callouts.
  */
 export function renderDebtComparisonChart(
   comparison: DebtComparisonResult,
@@ -267,9 +316,9 @@ export function renderDebtComparisonChart(
     return `<div class="chart-empty">Add a debt account to simulate Snowball vs Avalanche payoff trajectories.</div>`;
   }
 
-  const width = 640;
-  const height = 240;
-  const pad = { top: 20, right: 24, bottom: 36, left: 72 };
+  const width = 660;
+  const height = 272;
+  const pad = { top: 28, right: 28, bottom: 42, left: 64 };
   const plotW = width - pad.left - pad.right;
   const plotH = height - pad.top - pad.bottom;
 
@@ -278,19 +327,47 @@ export function renderDebtComparisonChart(
     comparison.snowball.initialDebtCents,
     comparison.avalanche.initialDebtCents
   );
+  const scale = computeNiceAxisScale(0, maxDebt, 4);
+  const range = scale.max - scale.min || 1;
 
   const xOf = (m: number) => pad.left + (m / maxMonths) * plotW;
-  const yOf = (val: number) => pad.top + plotH - (Math.max(0, val) / maxDebt) * plotH;
+  const yOf = (val: number) => pad.top + plotH - ((Math.max(0, val) - scale.min) / range) * plotH;
 
   const grid: string[] = [];
-  for (let i = 0; i <= 4; i++) {
-    const val = (maxDebt * i) / 4;
+  for (const val of scale.ticks) {
     const y = yOf(val);
     grid.push(
-      `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" class="svg-grid" />`,
-      `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="svg-axis-label">${escapeAttr(formatMoney(val, currency, { compact: true }))}</text>`
+      `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" class="${val === 0 ? 'svg-axis-base' : 'svg-grid'}" />`,
+      `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="svg-axis-label tabular">${escapeAttr(formatAxisMoney(val, currency))}</text>`
     );
   }
+
+  const getBal = (sched: DebtComparisonResult['snowball']['schedule'], m: number): number => {
+    if (m < sched.length) return sched[m]!.totalRemainingCents;
+    return 0;
+  };
+
+  // Build shaded gap polygon between Snowball and Avalanche curves
+  const upperCoords: string[] = [];
+  const lowerCoords: string[] = [];
+  let maxGapCents = 0;
+  let maxGapMonth = 0;
+
+  for (let m = 0; m <= maxMonths; m++) {
+    const sBal = getBal(comparison.snowball.schedule, m);
+    const aBal = getBal(comparison.avalanche.schedule, m);
+    upperCoords.push(`${xOf(m).toFixed(1)},${yOf(sBal).toFixed(1)}`);
+    lowerCoords.unshift(`${xOf(m).toFixed(1)},${yOf(aBal).toFixed(1)}`);
+    const diff = sBal - aBal;
+    if (diff > maxGapCents) {
+      maxGapCents = diff;
+      maxGapMonth = m;
+    }
+  }
+  const gapPolygon =
+    maxGapCents > 0
+      ? `<polygon points="${[...upperCoords, ...lowerCoords].join(' ')}" class="debt-gap-fill" />`
+      : '';
 
   const snowPts = comparison.snowball.schedule.map(
     (s) => `${xOf(s.monthIndex).toFixed(1)},${yOf(s.totalRemainingCents).toFixed(1)}`
@@ -299,11 +376,73 @@ export function renderDebtComparisonChart(
     (s) => `${xOf(s.monthIndex).toFixed(1)},${yOf(s.totalRemainingCents).toFixed(1)}`
   );
 
+  // Subtle visual offset (+1.2px on snowball when identical at month 0) is avoided; instead use distinct stroke widths, dash pattern, and ringed markers
+  const markerStep = Math.max(1, Math.ceil(maxMonths / 7));
+  const markers: string[] = [];
+  for (let m = 0; m <= maxMonths; m++) {
+    const isEndpoint =
+      m === 0 ||
+      m === comparison.avalanche.monthsToPayoff ||
+      m === comparison.snowball.monthsToPayoff ||
+      m === maxGapMonth;
+    if (m % markerStep !== 0 && !isEndpoint) continue;
+
+    const sBal = getBal(comparison.snowball.schedule, m);
+    const aBal = getBal(comparison.avalanche.schedule, m);
+    const gap = sBal - aBal;
+    const tip = `Month ${m} · Avalanche: ${formatMoney(aBal, currency)} · Snowball: ${formatMoney(sBal, currency)}${gap > 0 ? ` · Avalanche ahead by ${formatMoney(gap, currency)}` : ''}`;
+
+    if (m < comparison.snowball.schedule.length) {
+      markers.push(
+        `<circle cx="${xOf(m).toFixed(1)}" cy="${yOf(sBal).toFixed(1)}" r="4.2" class="debt-snowball-dot" data-tooltip="${escapeAttr(tip)}"><title>${escapeAttr(tip)}</title></circle>`
+      );
+    }
+    if (m < comparison.avalanche.schedule.length) {
+      markers.push(
+        `<circle cx="${xOf(m).toFixed(1)}" cy="${yOf(aBal).toFixed(1)}" r="3.8" class="debt-avalanche-dot" data-tooltip="${escapeAttr(tip)}"><title>${escapeAttr(tip)}</title></circle>`
+      );
+    }
+  }
+
+  // Callout annotation at peak balance gap or payoff finish when Avalanche beats Snowball
+  let calloutSvg = '';
+  if (comparison.interestSavedWithAvalancheCents > 0 && maxGapMonth > 0) {
+    const gx = xOf(maxGapMonth);
+    const sy = yOf(getBal(comparison.snowball.schedule, maxGapMonth));
+    const ay = yOf(getBal(comparison.avalanche.schedule, maxGapMonth));
+    const avaEndX = xOf(comparison.avalanche.monthsToPayoff);
+    const snowEndX = xOf(comparison.snowball.monthsToPayoff);
+    const baseY = yOf(0);
+
+    calloutSvg += `
+      <line x1="${gx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${gx.toFixed(1)}" y2="${ay.toFixed(1)}" class="debt-gap-guide" />
+    `;
+
+    if (comparison.monthsSavedWithAvalanche > 0) {
+      const labelX = Math.max(pad.left + 68, Math.min(width - pad.right - 68, avaEndX));
+      calloutSvg += `
+        <line x1="${avaEndX.toFixed(1)}" y1="${(baseY - 26).toFixed(1)}" x2="${avaEndX.toFixed(1)}" y2="${baseY.toFixed(1)}" class="debt-payoff-stem" />
+        <rect x="${(labelX - 64).toFixed(1)}" y="${(baseY - 46).toFixed(1)}" width="128" height="20" rx="6" class="debt-callout-pill" />
+        <text x="${labelX.toFixed(1)}" y="${(baseY - 32.5).toFixed(1)}" text-anchor="middle" class="debt-callout-text">Avalanche done Mo ${comparison.avalanche.monthsToPayoff}</text>
+      `;
+      if (snowEndX - avaEndX > 10) {
+        calloutSvg += `
+          <circle cx="${snowEndX.toFixed(1)}" cy="${baseY.toFixed(1)}" r="5" class="debt-snowball-dot" />
+        `;
+      }
+    }
+  }
+
   const xTicks: string[] = [];
   const step = Math.max(1, Math.ceil(maxMonths / 6));
   for (let m = 0; m <= maxMonths; m += step) {
     xTicks.push(
-      `<text x="${xOf(m).toFixed(1)}" y="${height - 10}" text-anchor="middle" class="svg-axis-label">Mo ${m}</text>`
+      `<text x="${xOf(m).toFixed(1)}" y="${height - 12}" text-anchor="middle" class="svg-axis-label">Mo ${m}</text>`
+    );
+  }
+  if (maxMonths % step !== 0 && maxMonths - Math.floor(maxMonths / step) * step >= step * 0.5) {
+    xTicks.push(
+      `<text x="${xOf(maxMonths).toFixed(1)}" y="${height - 12}" text-anchor="middle" class="svg-axis-label">Mo ${maxMonths}</text>`
     );
   }
 
@@ -311,13 +450,16 @@ export function renderDebtComparisonChart(
     <div class="svg-chart-wrap">
       <svg viewBox="0 0 ${width} ${height}" class="svg-chart" role="img" aria-label="Debt Snowball vs Avalanche Comparison">
         ${grid.join('')}
+        ${gapPolygon}
         <polyline points="${snowPts.join(' ')}" fill="none" class="debt-snowball-line" />
         <polyline points="${avaPts.join(' ')}" fill="none" class="debt-avalanche-line" />
+        ${calloutSvg}
+        ${markers.join('')}
         ${xTicks.join('')}
       </svg>
       <div class="chart-legend">
-        <span><i class="dot" style="background:var(--accent-amber)"></i>Snowball (Smallest Balance First)</span>
-        <span><i class="dot" style="background:var(--accent-emerald)"></i>Avalanche (Highest APR First)</span>
+        <span><i class="legend-swatch swatch-avalanche"></i>Avalanche (Highest APR First — Solid Emerald)</span>
+        <span><i class="legend-swatch swatch-snowball"></i>Snowball (Smallest Balance First — Dashed Amber)</span>
       </div>
     </div>
   `;

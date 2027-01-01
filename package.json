@@ -1,7 +1,7 @@
 {
   "name": "ledgermatrix",
   "version": "1.0.0",
-  "description": "Advanced local-first personal budget, envelope allocation, debt payoff simulator, and cash-flow command center â€” 100% private in-browser with zero cloud lock-in.",
+  "description": "Local-first personal budget, envelope allocation, debt payoff simulator, and cash-flow tracker — 100% private in your browser with zero cloud lock-in.",
   "type": "module",
   "private": false,
   "license": "MIT",

@@ -114,6 +114,35 @@ export function parseMoneyInput(raw: string): Cents {
 }
 
 /**
+ * Format integer cents into a clean, uniform compact string for chart Y-axes and compact badges.
+ * Examples (USD): $0, $250, $500, $1k, $4.5k, $18k, $1.2M (never mixes $0.00 with $4.4k).
+ */
+export function formatAxisMoney(cents: Cents, currency: CurrencyCode = 'USD'): string {
+  const cfg = CURRENCIES[currency] || CURRENCIES.USD;
+  const safe = toSafeCents(cents);
+  const isNeg = safe < 0;
+  const absUnits = Math.abs(safe) / 100;
+
+  let formattedNum: string;
+  if (absUnits === 0) {
+    formattedNum = '0';
+  } else if (absUnits >= 1_000_000) {
+    const m = absUnits / 1_000_000;
+    formattedNum = `${m.toFixed(m >= 10 ? 1 : 2).replace(/\.?0+$/, '')}M`;
+  } else if (absUnits >= 1_000) {
+    const k = absUnits / 1_000;
+    formattedNum = `${k.toFixed(k >= 100 ? 0 : 1).replace(/\.0$/, '')}k`;
+  } else {
+    formattedNum = Math.round(absUnits).toLocaleString('en-US', {
+      maximumFractionDigits: 0
+    });
+  }
+
+  const sign = isNeg && formattedNum !== '0' ? '-' : '';
+  return `${sign}${cfg.symbol}${formattedNum}`;
+}
+
+/**
  * Format integer cents for display in the chosen currency.
  */
 export function formatMoney(
@@ -121,6 +150,14 @@ export function formatMoney(
   currency: CurrencyCode = 'USD',
   options: { signed?: boolean; compact?: boolean } = {}
 ): string {
+  if (options.compact) {
+    const base = formatAxisMoney(cents, currency);
+    if (options.signed && toSafeCents(cents) > 0) {
+      return `+${base}`;
+    }
+    return base;
+  }
+
   const cfg = CURRENCIES[currency] || CURRENCIES.USD;
   const safe = toSafeCents(cents);
   const isNeg = safe < 0;
@@ -128,13 +165,7 @@ export function formatMoney(
   const units = absCents / 100;
 
   let formattedNum: string;
-  if (options.compact && units >= 1000) {
-    if (units >= 1_000_000) {
-      formattedNum = `${(units / 1_000_000).toFixed(2)}M`;
-    } else {
-      formattedNum = `${(units / 1000).toFixed(1)}k`;
-    }
-  } else if (cfg.decimals === 0) {
+  if (cfg.decimals === 0) {
     formattedNum = Math.round(units).toLocaleString('en-US', {
       maximumFractionDigits: 0
     });
