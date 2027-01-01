@@ -3,6 +3,7 @@ import {
   centsToInputValue,
   computeMonthlyRateCents,
   dollarsToCents,
+  formatAxisMoney,
   formatMoney,
   parseMoneyInput,
   percentOf,
@@ -32,6 +33,19 @@ describe('money integer-cent arithmetic', () => {
     expect(formatMoney(9999, 'GBP', { signed: true })).toBe('+£99.99');
     expect(formatMoney(50000, 'AUD')).toBe('A$500.00');
     expect(formatMoney(150000, 'JPY')).toBe('¥1,500');
+  });
+
+  it('formats uniform compact Y-axis currency ticks without mixing decimals', () => {
+    expect(formatAxisMoney(0, 'USD')).toBe('$0');
+    expect(formatAxisMoney(25_000, 'USD')).toBe('$250');
+    expect(formatAxisMoney(50_000, 'USD')).toBe('$500');
+    expect(formatAxisMoney(100_000, 'USD')).toBe('$1k');
+    expect(formatAxisMoney(450_000, 'USD')).toBe('$4.5k');
+    expect(formatAxisMoney(1_800_000, 'USD')).toBe('$18k');
+    expect(formatAxisMoney(-250_000, 'EUR')).toBe('-€2.5k');
+    expect(formatMoney(0, 'USD', { compact: true })).toBe('$0');
+    expect(formatMoney(75_000, 'USD', { compact: true })).toBe('$750');
+    expect(formatMoney(100_000, 'USD', { compact: true })).toBe('$1k');
   });
 
   it('computes monthly interest rate cents with milli-percent precision', () => {

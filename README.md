@@ -1,6 +1,10 @@
 # LedgerMatrix
 
-> **Advanced Local-First Personal Budget, Envelope Allocation, Debt Payoff Simulator & Cash-Flow Command Center** â€” 100% private in-browser, zero cloud lock-in, zero bank credentials, zero runtime dependencies.
+A private, browser-based personal finance app for zero-based envelope budgeting, cash-flow tracking, debt payoff modeling, and 12-month net-worth forecasting.
+
+**Try it live:** https://thesamuraisteve.github.io/ledgermatrix/
+
+![LedgerMatrix personal finance dashboard preview](docs/preview.png)
 
 [![CI](https://github.com/thesamuraisteve/ledgermatrix/actions/workflows/ci.yml/badge.svg)](https://github.com/thesamuraisteve/ledgermatrix/actions/workflows/ci.yml)
 [![Deploy to GitHub Pages](https://github.com/thesamuraisteve/ledgermatrix/actions/workflows/pages.yml/badge.svg)](https://github.com/thesamuraisteve/ledgermatrix/actions/workflows/pages.yml)
@@ -10,27 +14,25 @@
 
 ---
 
-## Why LedgerMatrix?
+## Why I built this
 
-Most personal finance apps demand your banking passwords, upload your spending habits to third-party servers, or lock basic forecasting behind monthly subscriptions. **LedgerMatrix** flips the model:
+Most budgeting apps ask for your bank login, sync your purchase history to a remote server, and put basic projections behind a monthly subscription. LedgerMatrix takes the opposite approach:
 
-- **100% Local-First & Private**: Every calculation, chart, and ledger record lives exclusively in your browser (`localStorage`). Works completely offline and deploys statically to GitHub Pages in seconds.
-- **Exact Integer-Cent Accounting**: All currency arithmetic, envelope rollovers, interest accruals, and CSV imports operate on integer cents and milli-percent basis points â€” zero IEEE-754 floating-point drift.
-- **Zero Runtime Dependencies**: Strict TypeScript bundled with `esbuild` into a single static `assets/app.js` with custom handcrafted SVG visualizations.
+- **Your numbers never leave your browser.** Everything is stored locally in `localStorage`. There is no backend, no account creation, no analytics, and no external API calls.
+- **Exact cent-by-cent math.** Balances, rollovers, interest accrual, and CSV imports all use integer cents and scaled basis-point math so rounding errors never creep into your totals.
+- **Fast and self-contained.** Built in strict TypeScript with zero runtime dependencies and handcrafted SVG charts, bundled into a single static `assets/app.js` file that runs offline or straight from GitHub Pages.
 
 ---
 
-## Flagship Features
+## What you can do with it
 
-| Module | Capabilities |
-| --- | --- |
-| **Zero-Based & Envelope Budgeting** | Allocate every dollar of monthly income into customizable category envelopes (Housing, Groceries, Transport, Investments, Emergency Fund, Fun, etc.) with live **Ready to Assign**, optional **cumulative rollover**, per-month overrides, and **emerald / amber / crimson** overspend alerts. |
-| **Transaction Ledger & Recurring Templates** | Fast add/edit/delete via inline modal (`N` shortcut), instant multi-facet search/filter (category, type, month/all-months, tag, `/` shortcut), and **duplicate-protected one-click monthly posting** for recurring salaries, rent, and subscriptions. |
-| **Custom Zero-Dependency SVG Visuals** | **6-Month Cash-Flow Bar + Net Savings Line Chart**, **Spending Breakdown Donut Chart** (with hover tooltips & click-to-filter), **12-Month Net-Worth & Investment Forecast Area Chart**, and **Debt Snowball vs Avalanche Payoff Curves**. |
-| **Debt Payoff Simulator** | Compare **Debt Snowball** (smallest balance first) vs **Debt Avalanche** (highest APR first) with an interactive extra-payment slider, cascading freed minimum payments, exact payoff dates, total interest, and dollars saved. |
-| **12-Month Net-Worth & Emergency Runway** | Interactive sliders for savings rate, expected annual investment return, and invest/cash split; tracks months of essential living expenses covered and savings goal ETAs. |
-| **Bank CSV + Encrypted Backups** | Hardened **RFC-4180 CSV parser** (quoted commas, escaped quotes, embedded CRLF/LF newlines, UTF-8 BOM, European `;` auto-detection, split Debit/Credit columns), CSV export with formula-injection protection, plus **Web Crypto AES-256-GCM + PBKDF2** encrypted & plain JSON workspace backups. |
-| **UX Polish** | Multi-currency selector (`$`, `â‚¬`, `Â£`, `A$`, `Â¥`), Dark/Light theme toggle, 1-click **Load Realistic Demo** onboarding, and **Undo Delete Toast** recovery. |
+- **Zero-Based Envelope Budgeting:** Assign every dollar of monthly income across your categories until **Ready to Assign** hits `$0.00`. Toggle rollover per envelope, override individual months, and spot categories approaching or over their limit.
+- **Transaction Ledger & Recurring Bills:** Quickly log or edit income and expenses (press `N` from anywhere), filter by merchant, category, tag, or month (press `/`), and post recurring paychecks or bills in one click without creating duplicates.
+- **Interactive SVG Charts:** Inspect 6-month income vs. expenses and net savings, click slices in the spending breakdown donut to filter your ledger, track a 12-month net-worth projection, and compare debt payoff curves visually.
+- **Debt Snowball vs. Avalanche Simulator:** Add credit cards and loans, drag the extra monthly payment slider, and see the exact payoff timeline, payoff order, total interest, and dollars saved between Snowball (smallest balance first) and Avalanche (highest APR first).
+- **12-Month Net-Worth Forecast & Emergency Runway:** Adjust your savings rate, expected return, and investment/cash split to see how your net worth compounds, how many months of essential expenses your cash covers, and when you will reach each savings goal.
+- **Bank CSV Import & Encrypted Backups:** Import bank exports with an RFC-4180 parser (handles quoted commas, UTF-8 BOMs, European `;` delimiters, and split Debit/Credit columns), export CSVs safely, or back up your full workspace as plain JSON or an AES-256-GCM encrypted file using the browser's built-in Web Crypto API.
+- **Comfort & Customization:** Switch between `$`, `€`, `£`, `A$`, and `¥`, toggle Dark or Light mode, test everything immediately with the **Load 6-Month Sample Budget** button, and recover accidental deletes via the undo toast.
 
 ---
 
@@ -38,87 +40,81 @@ Most personal finance apps demand your banking passwords, upload your spending h
 
 | Key | Action |
 | --- | --- |
-| `N` | Open Quick-Add Transaction modal from any tab |
-| `/` | Jump to Transaction Ledger search bar |
-| `Esc` | Close active modal |
+| `N` | Open the Quick-Add Transaction modal from any tab |
+| `/` | Jump straight to the Transaction Ledger search bar |
+| `Esc` | Close the active modal |
 
 ---
 
-## Quick Start
+## Running Locally
 
-### Prerequisites
-- Node.js 20+ (only required for local development, building, and testing; end users only need a modern browser).
+You only need Node.js 20+ if you want to develop, run tests, or rebuild the bundle. To just use the app, open the live GitHub Pages site or `index.html` over any static server.
 
-### Local Development
 ```bash
 git clone https://github.com/thesamuraisteve/ledgermatrix.git
 cd ledgermatrix
 npm install
 npm run dev
 ```
-Open `http://127.0.0.1:4173` in your browser. Changes in `src/` rebuild automatically.
 
-### Build, Typecheck & Test
+Then open `http://127.0.0.1:4173` in your browser. Edits inside `src/` rebuild automatically.
+
+### Scripts
+
 ```bash
-npm run typecheck   # Strict TypeScript check (tsc --noEmit)
-npm run test        # Run Vitest unit test suite
-npm run build       # Bundle minified static assets/app.js
+npm run typecheck   # Strict TypeScript type checking (tsc --noEmit)
+npm run test        # Run the Vitest unit test suite
+npm run build       # Build the minified assets/app.js bundle
 ```
 
 ---
 
-## Architecture
+## Project Layout
 
-```
+```text
 ledgermatrix/
-â”œâ”€â”€ index.html                  # Zero-dependency static entry shell
-â”œâ”€â”€ assets/
-â”‚   â”œâ”€â”€ styles.css              # Dark/Light theme tokens & responsive command-center UI
-â”‚   â””â”€â”€ app.js                  # esbuild static bundle (GitHub Pages ready)
-â”œâ”€â”€ src/
-â”‚   â”œâ”€â”€ types.ts                # Strict domain models (integer cents, envelopes, debt, forecast)
-â”‚   â”œâ”€â”€ main.ts                 # Browser entry point
-â”‚   â”œâ”€â”€ core/
-â”‚   â”‚   â”œâ”€â”€ money.ts            # Integer-cent arithmetic, multi-currency formatter, exact rate math
-â”‚   â”‚   â”œâ”€â”€ budget.ts           # Zero-based allocation, multi-month rollover, cash-flow series
-â”‚   â”‚   â”œâ”€â”€ debt.ts             # Snowball vs Avalanche cascading amortization simulator
-â”‚   â”‚   â”œâ”€â”€ forecast.ts         # 12-month net-worth compounding, runway & goal progress
-â”‚   â”‚   â”œâ”€â”€ csv.ts              # Hardened RFC-4180 parser/serializer & smart bank column mapper
-â”‚   â”‚   â”œâ”€â”€ recurring.ts        # Idempotent monthly recurring template poster
-â”‚   â”‚   â”œâ”€â”€ crypto.ts           # Web Crypto AES-256-GCM + PBKDF2 encrypted workspace backups
-â”‚   â”‚   â”œâ”€â”€ sampleData.ts       # Realistic 6-month interactive demo generator
-â”‚   â”‚   â””â”€â”€ storage.ts          # Resilient localStorage persistence
-â”‚   â”œâ”€â”€ charts/
-â”‚   â”‚   â””â”€â”€ svgCharts.ts        # Handcrafted accessible SVG chart renderers
-â”‚   â””â”€â”€ ui/
-â”‚       â””â”€â”€ app.ts              # Multi-tab reactive UI, modal, undo toast & tooltips
-â”œâ”€â”€ tests/                      # Comprehensive Vitest unit test suite
-â”œâ”€â”€ scripts/
-â”‚   â”œâ”€â”€ build.mjs               # Production esbuild bundler
-â”‚   â””â”€â”€ dev.mjs                 # Local watch + static HTTP dev server
-â””â”€â”€ .github/workflows/          # CI & automated GitHub Pages deployment
+├── index.html                  # Static HTML entry point
+├── assets/
+│   ├── styles.css              # Dark/Light themes, custom scrollbars, responsive layout
+│   └── app.js                  # esbuild production bundle
+├── docs/
+│   └── preview.png             # Dashboard preview screenshot
+├── src/
+│   ├── types.ts                # Core TypeScript models
+│   ├── main.ts                 # App bootstrap
+│   ├── core/
+│   │   ├── money.ts            # Integer-cent math, currency & compact axis formatting
+│   │   ├── budget.ts           # Envelope allocation, rollover engine & cash-flow series
+│   │   ├── debt.ts             # Snowball vs. Avalanche amortization simulator
+│   │   ├── forecast.ts         # 12-month net-worth compounding, runway & goals
+│   │   ├── csv.ts              # RFC-4180 CSV parser/exporter & bank column detector
+│   │   ├── recurring.ts        # Duplicate-safe monthly recurring transaction poster
+│   │   ├── crypto.ts           # Web Crypto AES-256-GCM + PBKDF2 backup encryption
+│   │   ├── sampleData.ts       # Clean blank workspace & 6-month sample budget
+│   │   └── storage.ts          # Resilient localStorage persistence
+│   ├── charts/
+│   │   └── svgCharts.ts        # Zero-dependency SVG chart renderers
+│   └── ui/
+│       └── app.ts              # Reactive multi-tab UI, modals, tooltips & toasts
+├── tests/                      # Vitest unit test suite
+├── scripts/
+│   ├── build.mjs               # Production esbuild script
+│   └── dev.mjs                 # Watch mode + local static dev server
+└── .github/workflows/          # CI checks & automatic GitHub Pages deployment
 ```
-
----
-
-## Deploying to GitHub Pages
-
-1. Push this repository to GitHub (`https://github.com/thesamuraisteve/ledgermatrix`).
-2. In **Settings â†’ Pages**, set **Source** to **GitHub Actions**.
-3. Every push to `main` automatically builds `assets/app.js` and publishes the static app via [`.github/workflows/pages.yml`](./.github/workflows/pages.yml).
 
 ---
 
 ## Privacy & Security
 
-- Zero telemetry, zero analytics scripts, zero external CDN requests.
-- Optional workspace export encryption uses native browser Web Crypto (`PBKDF2-SHA256` with 120,000 iterations + `AES-256-GCM` with random 16-byte salt and 12-byte IV).
-- See [SECURITY.md](./SECURITY.md) for responsible disclosure guidelines.
+- Zero telemetry, zero third-party scripts, and zero CDN requests.
+- Optional encrypted backups use native browser Web Crypto (`PBKDF2-SHA256` with 120,000 iterations + `AES-256-GCM` with a random 16-byte salt and 12-byte IV).
+- See [SECURITY.md](./SECURITY.md) for responsible disclosure details.
 
 ---
 
 ## Contributing & License
 
-Contributions are welcome! Please read [CONTRIBUTING.md](./CONTRIBUTING.md) before opening a pull request.
+Pull requests and bug reports are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) to get started.
 
 Licensed under the [MIT License](./LICENSE).

@@ -91,6 +91,7 @@ interface CsvWizardState {
 interface TxModalState {
   open: boolean;
   editingId: string | null;
+  defaultType?: 'expense' | 'income';
 }
 
 interface ToastState {
@@ -100,9 +101,12 @@ interface ToastState {
   undoSnapshot?: WorkspaceState;
 }
 
+const TOAST_DURATION_MS = 3200;
+
 export class LedgerMatrixApp {
   private root: HTMLElement;
   private tooltipEl: HTMLDivElement;
+  private toastEl: HTMLDivElement;
   private state: WorkspaceState;
   private activeTab: TabId = 'overview';
   private filters: FilterState = {
@@ -125,6 +129,11 @@ export class LedgerMatrixApp {
     this.tooltipEl = document.createElement('div');
     this.tooltipEl.className = 'floating-tooltip';
     document.body.appendChild(this.tooltipEl);
+    this.toastEl = document.createElement('div');
+    this.toastEl.className = 'toast-container';
+    this.toastEl.setAttribute('role', 'status');
+    this.toastEl.setAttribute('aria-live', 'polite');
+    document.body.appendChild(this.toastEl);
     this.bindGlobalEvents();
     this.render();
   }
@@ -141,24 +150,36 @@ export class LedgerMatrixApp {
     return JSON.parse(JSON.stringify(this.state)) as WorkspaceState;
   }
 
-  private showToast(message: string, tone: 'ok' | 'err' = 'ok', undoSnapshot?: WorkspaceState): void {
+  private clearToastTimer(): void {
     if (this.toastTimer !== null) {
       window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
     }
+  }
+
+  private dismissToast(): void {
+    this.clearToastTimer();
+    this.toast = null;
+    this.renderToast();
+  }
+
+  private showToast(message: string, tone: 'ok' | 'err' = 'ok', undoSnapshot?: WorkspaceState): void {
+    this.clearToastTimer();
     const id = ++this.toastSeq;
     this.toast = { id, message, tone, undoSnapshot };
     this.render();
+    this.renderToast();
     this.toastTimer = window.setTimeout(() => {
       if (this.toast?.id === id) {
         this.toast = null;
         this.toastTimer = null;
-        this.render();
+        this.renderToast();
       }
-    }, undoSnapshot ? 6500 : 4000);
+    }, TOAST_DURATION_MS);
   }
 
-  private openTxModal(editingId: string | null = null): void {
-    this.txModal = { open: true, editingId };
+  private openTxModal(editingId: string | null = null, defaultType: 'expense' | 'income' = 'expense'): void {
+    this.txModal = { open: true, editingId, defaultType };
     this.render();
     window.setTimeout(() => {
       const firstInput = this.root.querySelector<HTMLInputElement>('#modal-tx-desc');
@@ -215,6 +236,14 @@ export class LedgerMatrixApp {
 
     this.root.addEventListener('mouseleave', () => {
       this.tooltipEl.classList.remove('is-visible');
+    });
+
+    this.toastEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      const actionEl = target?.closest<HTMLElement>('[data-action]');
+      if (actionEl) {
+        void this.handleAction(actionEl.dataset.action!, actionEl);
+      }
     });
 
     this.root.addEventListener('click', (e) => {
@@ -313,16 +342,17 @@ export class LedgerMatrixApp {
           this.state = this.toast.undoSnapshot;
           this.applyTheme();
           this.persist();
-          this.toast = null;
           this.showToast('Restored deleted item.');
         }
         break;
       case 'dismiss-toast':
-        this.toast = null;
-        this.render();
+        this.dismissToast();
         break;
       case 'open-tx-modal':
-        this.openTxModal(null);
+        this.openTxModal(null, 'expense');
+        break;
+      case 'open-tx-modal-income':
+        this.openTxModal(null, 'income');
         break;
       case 'edit-tx':
         this.openTxModal(id);
@@ -347,7 +377,7 @@ export class LedgerMatrixApp {
         this.state.settings.theme = currentTheme;
         this.state.settings.currency = currentCurrency;
         this.persist();
-        this.showToast('Loaded realistic 6-month demo workspace.');
+        this.showToast('Loaded 6-month sample budget.');
         break;
       }
       case 'reset-blank': {
@@ -848,28 +878,28 @@ export class LedgerMatrixApp {
       </main>
 
       ${this.txModal.open ? this.renderTxModal() : ''}
-      ${this.renderToast()}
 
       <footer class="footer">
-        LedgerMatrix v1.0.0 &bull; Press <kbd>N</kbd> to add a transaction, <kbd>/</kbd> to search &bull; 100% Private In-Browser Storage (${esc(currency)})
+        LedgerMatrix &bull; Press <kbd>N</kbd> to add a transaction, <kbd>/</kbd> to search &bull; 100% Private In-Browser Storage (${esc(currency)})
       </footer>
     `;
   }
 
-  private renderToast(): string {
-    if (!this.toast) return '';
-    return `
-      <div class="toast-container" role="status" aria-live="polite">
-        <div class="toast ${this.toast.tone === 'err' ? 'is-error' : ''}">
-          <span>${esc(this.toast.message)}</span>
-          <div style="display:flex;gap:6px;align-items:center;">
-            ${
-              this.toast.undoSnapshot
-                ? `<button type="button" class="btn btn-primary btn-sm" data-action="undo-toast">Undo</button>`
-                : ''
-            }
-            <button type="button" class="btn btn-ghost btn-sm" data-action="dismiss-toast" aria-label="Dismiss">&times;</button>
-          </div>
+  private renderToast(): void {
+    if (!this.toast) {
+      this.toastEl.innerHTML = '';
+      return;
+    }
+    this.toastEl.innerHTML = `
+      <div class="toast ${this.toast.tone === 'err' ? 'is-error' : ''}">
+        <span class="toast-message">${esc(this.toast.message)}</span>
+        <div class="toast-actions">
+          ${
+            this.toast.undoSnapshot
+              ? `<button type="button" class="btn btn-primary btn-sm" data-action="undo-toast">Undo</button>`
+              : ''
+          }
+          <button type="button" class="toast-close" data-action="dismiss-toast" aria-label="Dismiss notification">&times;</button>
         </div>
       </div>
     `;
@@ -880,6 +910,7 @@ export class LedgerMatrixApp {
       ? this.state.transactions.find((t) => t.id === this.txModal.editingId) || null
       : null;
     const defaultDate = editingTx?.date || `${this.state.settings.activeMonth}-15`;
+    const selectedType = editingTx?.type ?? this.txModal.defaultType ?? 'expense';
 
     return `
       <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="${editingTx ? 'Edit Transaction' : 'Quick-Add Transaction'}">
@@ -905,8 +936,8 @@ export class LedgerMatrixApp {
               <div class="field">
                 <label>Type</label>
                 <select name="type">
-                  <option value="expense" ${editingTx?.type !== 'income' ? 'selected' : ''}>Expense</option>
-                  <option value="income" ${editingTx?.type === 'income' ? 'selected' : ''}>Income</option>
+                  <option value="expense" ${selectedType !== 'income' ? 'selected' : ''}>Expense</option>
+                  <option value="income" ${selectedType === 'income' ? 'selected' : ''}>Income</option>
                 </select>
               </div>
               <div class="field">
@@ -954,39 +985,63 @@ export class LedgerMatrixApp {
       this.state.transactions
     );
     const totalDebtCents = sumCents(this.state.debts.map((d) => d.balanceCents));
-    const netWorthCents =
-      this.state.forecast.liquidCashCents +
-      this.state.forecast.investmentBalanceCents -
-      totalDebtCents;
+    const totalAssetsCents =
+      this.state.forecast.liquidCashCents + this.state.forecast.investmentBalanceCents;
+    const netWorthCents = totalAssetsCents - totalDebtCents;
     const runway = computeEmergencyRunway(
       this.state.forecast.liquidCashCents,
       snapshot.essentialSpendCents,
       this.state.forecast.targetRunwayMonths
     );
+    const hasRunwayData = runway.monthlyEssentialExpensesCents > 0;
+    const hasBudgetActivity =
+      snapshot.incomeCents > 0 || snapshot.totalBudgetedCents > 0 || snapshot.totalExpenseCents > 0;
 
     const rtaClass =
       snapshot.readyToAssignCents < 0
         ? 'text-rose'
         : snapshot.readyToAssignCents === 0
-          ? 'text-emerald'
+          ? hasBudgetActivity
+            ? 'text-emerald'
+            : ''
           : 'text-cyan';
 
+    const netCashFlowClass =
+      snapshot.netCashFlowCents < 0
+        ? 'text-rose'
+        : snapshot.netCashFlowCents > 0
+          ? 'text-emerald'
+          : '';
+
+    const runwayValueText = hasRunwayData ? `${runway.runwayMonths.toFixed(1)} mo` : '—';
+    const runwayClass = !hasRunwayData
+      ? 'text-muted'
+      : runway.status === 'strong'
+        ? 'text-emerald'
+        : runway.status === 'building'
+          ? 'text-amber'
+          : 'text-rose';
+
     const overspentEnvelopes = snapshot.envelopeSummaries.filter((s) => s.status === 'overspent');
+    const hasEnvelopeAllocations = snapshot.envelopeSummaries.some(
+      (s) => s.budgetedCents > 0 || s.spentCents > 0 || s.rolloverCents !== 0
+    );
 
     const onboardingHtml = isEmpty
       ? `
         <section class="onboarding-hero">
-          <div>
+          <div class="onboarding-copy">
+            <span class="onboarding-eyebrow">100% Private &bull; Runs Entirely in Your Browser</span>
             <h1>Welcome to LedgerMatrix</h1>
             <p>
-              Your 100% private, local-first personal finance command center. No bank logins, no cloud servers,
-              zero tracking. Explore a full 6-month interactive workspace with one click or start recording your own budget.
+              Your data stays 100% in your browser — no bank logins, no cloud accounts, zero tracking.
+              Load a realistic 6-month sample budget to explore every chart, or add your first income transaction.
             </p>
           </div>
           <div class="onboarding-actions">
-            <button type="button" class="btn btn-primary" data-action="load-demo">Load Realistic Demo</button>
-            <button type="button" class="btn" data-action="open-tx-modal">+ Add First Transaction</button>
-            <button type="button" class="btn" data-tab="data">Import Bank CSV</button>
+            <button type="button" class="btn btn-primary btn-lg" data-action="load-demo">Load 6-Month Sample Budget</button>
+            <button type="button" class="btn btn-lg" data-action="open-tx-modal-income">+ Add First Income</button>
+            <button type="button" class="btn btn-lg" data-tab="data">Import Bank CSV</button>
           </div>
         </section>
       `
@@ -995,25 +1050,45 @@ export class LedgerMatrixApp {
     return `
       ${onboardingHtml}
       <section class="kpi-grid">
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Ready to Assign</div>
           <div class="kpi-value tabular ${rtaClass}">${esc(formatMoney(snapshot.readyToAssignCents, currency))}</div>
-          <div class="kpi-meta">Income ${esc(formatMoney(snapshot.incomeCents, currency))} &minus; Assigned ${esc(formatMoney(snapshot.totalBudgetedCents, currency))}</div>
+          <div class="kpi-meta">${
+            hasBudgetActivity
+              ? `Income ${esc(formatMoney(snapshot.incomeCents, currency))} &minus; Assigned ${esc(formatMoney(snapshot.totalBudgetedCents, currency))}`
+              : 'Add income or set envelope budgets'
+          }</div>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Monthly Net Cash Flow</div>
-          <div class="kpi-value tabular ${snapshot.netCashFlowCents >= 0 ? 'text-emerald' : 'text-rose'}">${esc(formatMoney(snapshot.netCashFlowCents, currency, { signed: true }))}</div>
-          <div class="kpi-meta">Savings rate: ${snapshot.savingsRatePct.toFixed(1)}% &bull; Spent ${esc(formatMoney(snapshot.totalExpenseCents, currency))}</div>
+          <div class="kpi-value tabular ${netCashFlowClass}">${esc(
+            snapshot.netCashFlowCents === 0
+              ? formatMoney(0, currency)
+              : formatMoney(snapshot.netCashFlowCents, currency, { signed: true })
+          )}</div>
+          <div class="kpi-meta">${
+            snapshot.incomeCents > 0 || snapshot.totalExpenseCents > 0
+              ? `Savings rate: ${snapshot.savingsRatePct.toFixed(1)}% &bull; Spent ${esc(formatMoney(snapshot.totalExpenseCents, currency))}`
+              : 'No transactions recorded this month'
+          }</div>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Estimated Net Worth</div>
-          <div class="kpi-value tabular">${esc(formatMoney(netWorthCents, currency))}</div>
-          <div class="kpi-meta">Assets ${esc(formatMoney(this.state.forecast.liquidCashCents + this.state.forecast.investmentBalanceCents, currency))} &minus; Debt ${esc(formatMoney(totalDebtCents, currency))}</div>
+          <div class="kpi-value tabular ${netWorthCents > 0 ? 'text-emerald' : netWorthCents < 0 ? 'text-rose' : ''}">${esc(formatMoney(netWorthCents, currency))}</div>
+          <div class="kpi-meta">${
+            totalAssetsCents > 0 || totalDebtCents > 0
+              ? `Assets ${esc(formatMoney(totalAssetsCents, currency))} &minus; Debt ${esc(formatMoney(totalDebtCents, currency))}`
+              : 'Set cash, investments & debts to track'
+          }</div>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Emergency Runway</div>
-          <div class="kpi-value tabular ${runway.status === 'strong' ? 'text-emerald' : runway.status === 'building' ? 'text-amber' : 'text-rose'}">${runway.runwayMonths.toFixed(1)} mo</div>
-          <div class="kpi-meta">Target: ${runway.targetRunwayMonths} mo &bull; Essentials ${esc(formatMoney(runway.monthlyEssentialExpensesCents, currency))}/mo</div>
+          <div class="kpi-value tabular ${runwayClass}">${esc(runwayValueText)}</div>
+          <div class="kpi-meta">${
+            hasRunwayData
+              ? `Target: ${runway.targetRunwayMonths} mo &bull; Essentials ${esc(formatMoney(runway.monthlyEssentialExpensesCents, currency))}/mo`
+              : `No data yet &bull; Target: ${runway.targetRunwayMonths} mo`
+          }</div>
         </div>
       </section>
 
@@ -1043,30 +1118,43 @@ export class LedgerMatrixApp {
           <div class="card-header">
             <div>
               <h2 class="card-title">Envelope Health Snapshot</h2>
-              <p class="card-subtitle">${overspentEnvelopes.length > 0 ? `${overspentEnvelopes.length} overspent alert(s)` : 'All envelopes within target'}</p>
+              <p class="card-subtitle">${
+                !hasEnvelopeAllocations
+                  ? 'No monthly envelope budgets assigned yet'
+                  : overspentEnvelopes.length > 0
+                    ? `${overspentEnvelopes.length} overspent alert(s)`
+                    : 'All envelopes within target'
+              }</p>
             </div>
             <button type="button" class="btn btn-sm" data-tab="budget">Manage Envelopes</button>
           </div>
-          <div class="envelope-list">
-            ${snapshot.envelopeSummaries
-              .slice(0, 5)
-              .map(
-                (s) => `
-                <div>
-                  <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;">
-                    <span><i class="dot" style="background:${esc(s.envelope.color)}"></i>${esc(s.envelope.name)}</span>
-                    <span class="tabular">
-                      <strong>${esc(formatMoney(s.spentCents, currency))}</strong> / ${esc(formatMoney(s.budgetedCents + s.rolloverCents, currency))}
-                    </span>
-                  </div>
-                  <div class="progress-track">
-                    <div class="progress-fill ${s.status}" style="width:${Math.min(100, s.utilizationPct)}%"></div>
-                  </div>
+          ${
+            !hasEnvelopeAllocations
+              ? `<div class="chart-empty">Set your monthly envelope targets in <strong>Budget Envelopes</strong> or load the 6-month sample budget.</div>`
+              : `
+                <div class="envelope-list">
+                  ${snapshot.envelopeSummaries
+                    .slice(0, 5)
+                    .map(
+                      (s) => `
+                      <div class="snapshot-envelope-row">
+                        <div class="snapshot-envelope-head">
+                          <span class="snapshot-envelope-label"><i class="dot" style="background:${esc(s.envelope.color)}"></i>${esc(s.envelope.name)}</span>
+                          <span class="tabular snapshot-envelope-nums">
+                            <strong>${esc(formatMoney(s.spentCents, currency))}</strong>
+                            <span class="text-muted">/ ${esc(formatMoney(s.budgetedCents + s.rolloverCents, currency))}</span>
+                          </span>
+                        </div>
+                        <div class="progress-track">
+                          <div class="progress-fill ${s.status}" style="width:${Math.min(100, s.utilizationPct)}%"></div>
+                        </div>
+                      </div>
+                    `
+                    )
+                    .join('')}
                 </div>
               `
-              )
-              .join('')}
-          </div>
+          }
         </div>
         <div class="card">
           <div class="card-header">
@@ -1129,23 +1217,47 @@ export class LedgerMatrixApp {
       this.state.recurringTemplates,
       this.state.settings.activeMonth
     );
+    const rtaTone =
+      snapshot.readyToAssignCents < 0
+        ? 'is-overspent'
+        : snapshot.readyToAssignCents === 0
+          ? 'is-balanced'
+          : 'is-ready';
 
     return `
       <div class="card" style="margin-bottom:20px;">
-        <div class="card-header">
+        <div class="budget-hero-header">
           <div>
             <h2 class="card-title">Zero-Based Monthly Allocation</h2>
-            <p class="card-subtitle">Assign every unit of income to an envelope until Ready to Assign equals zero.</p>
+            <p class="card-subtitle">Give every dollar of income a job until Ready to Assign reaches zero.</p>
           </div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <span class="badge ${snapshot.readyToAssignCents < 0 ? 'badge-overspent' : snapshot.readyToAssignCents === 0 ? 'badge-healthy' : 'badge-neutral'} tabular">
-              Ready to Assign: ${esc(formatMoney(snapshot.readyToAssignCents, currency))}
-            </span>
+          <div class="budget-hero-actions">
             ${
               unposted > 0
-                ? `<button type="button" class="btn btn-primary btn-sm" data-action="post-recurring">Post ${unposted} Recurring Bill(s)</button>`
-                : ''
+                ? `<button type="button" class="btn btn-primary" data-action="post-recurring">Post ${unposted} Recurring Bill${unposted === 1 ? '' : 's'}</button>`
+                : this.state.recurringTemplates.length > 0
+                  ? `<span class="badge badge-healthy">All Recurring Posted</span>`
+                  : `<button type="button" class="btn btn-sm" data-tab="transactions">Set Up Recurring Bills</button>`
             }
+          </div>
+        </div>
+
+        <div class="budget-summary-strip">
+          <div class="budget-metric">
+            <small>Monthly Income</small>
+            <strong class="tabular">${esc(formatMoney(snapshot.incomeCents, currency))}</strong>
+          </div>
+          <div class="budget-metric">
+            <small>Total Assigned</small>
+            <strong class="tabular">${esc(formatMoney(snapshot.totalBudgetedCents, currency))}</strong>
+          </div>
+          <div class="budget-metric">
+            <small>Total Spent</small>
+            <strong class="tabular">${esc(formatMoney(snapshot.totalExpenseCents, currency))}</strong>
+          </div>
+          <div class="budget-metric budget-metric-rta ${rtaTone}">
+            <small>Ready to Assign</small>
+            <strong class="tabular">${esc(formatMoney(snapshot.readyToAssignCents, currency))}</strong>
           </div>
         </div>
 
@@ -1153,25 +1265,38 @@ export class LedgerMatrixApp {
           ${snapshot.envelopeSummaries
             .map((s) => {
               const pool = s.budgetedCents + s.rolloverCents;
+              const statusLabel =
+                pool === 0 && s.spentCents === 0
+                  ? 'Unassigned'
+                  : s.status === 'overspent'
+                    ? 'Overspent'
+                    : s.status === 'warning'
+                      ? 'Near Limit'
+                      : 'On Track';
+              const badgeClass =
+                pool === 0 && s.spentCents === 0 ? 'badge-neutral' : `badge-${s.status}`;
               return `
                 <div class="envelope-card">
                   <div class="envelope-row-top">
                     <div class="envelope-name">
                       <i class="dot" style="background:${esc(s.envelope.color)}"></i>
                       <span>${esc(s.envelope.name)}</span>
-                      <span class="badge badge-${s.status}">${s.status === 'overspent' ? 'Overspent' : s.status === 'warning' ? 'Near Limit' : 'On Track'}</span>
+                      <span class="badge ${badgeClass}">${statusLabel}</span>
                       ${s.envelope.essential ? '<span class="badge badge-neutral">Essential</span>' : ''}
                     </div>
-                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <label style="font-size:12px;color:var(--text-secondary)">Budget:</label>
-                      <input
-                        type="text"
-                        class="inline-budget-input tabular"
-                        data-bind="envelope-budget"
-                        data-id="${esc(s.envelope.id)}"
-                        value="${esc(centsToInputValue(s.budgetedCents))}"
-                      />
-                      <button type="button" class="btn btn-sm" data-action="toggle-rollover" data-id="${esc(s.envelope.id)}">
+                    <div class="envelope-controls">
+                      <label class="inline-budget-label">
+                        <span>Budget</span>
+                        <input
+                          type="text"
+                          class="inline-budget-input tabular"
+                          data-bind="envelope-budget"
+                          data-id="${esc(s.envelope.id)}"
+                          value="${esc(centsToInputValue(s.budgetedCents))}"
+                          aria-label="Monthly budget for ${esc(s.envelope.name)}"
+                        />
+                      </label>
+                      <button type="button" class="btn btn-sm ${s.envelope.rollover ? 'is-toggle-on' : ''}" data-action="toggle-rollover" data-id="${esc(s.envelope.id)}">
                         Rollover: ${s.envelope.rollover ? 'ON' : 'OFF'}
                       </button>
                       <button type="button" class="btn btn-danger btn-sm" data-action="delete-envelope" data-id="${esc(s.envelope.id)}">Remove</button>
@@ -1184,10 +1309,10 @@ export class LedgerMatrixApp {
                     <span>Spent: <strong>${esc(formatMoney(s.spentCents, currency))}</strong></span>
                     <span>Rollover: <strong>${esc(formatMoney(s.rolloverCents, currency, { signed: true }))}</strong></span>
                     <span>Pool: <strong>${esc(formatMoney(pool, currency))}</strong></span>
-                    <span class="${s.availableCents < 0 ? 'text-rose' : 'text-emerald'}">
+                    <span class="${s.availableCents < 0 ? 'text-rose' : s.availableCents > 0 ? 'text-emerald' : 'text-muted'}">
                       Available: <strong>${esc(formatMoney(s.availableCents, currency))}</strong>
                     </span>
-                    <span>${s.utilizationPct.toFixed(1)}% used</span>
+                    <span class="envelope-util">${s.utilizationPct.toFixed(0)}% used</span>
                   </div>
                 </div>
               `;
@@ -1198,12 +1323,15 @@ export class LedgerMatrixApp {
 
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">Add Category Envelope</h2>
+          <div>
+            <h2 class="card-title">Add Category Envelope</h2>
+            <p class="card-subtitle">Create a custom spending or savings category with optional rollover.</p>
+          </div>
         </div>
         <form data-form="add-envelope" class="form-grid">
-          <div class="field">
+          <div class="field field-full">
             <label>Envelope Name</label>
-            <input name="name" placeholder="e.g. Travel Fund" required />
+            <input name="name" placeholder="e.g. Travel Fund, Pet Care, or Home Maintenance" required />
           </div>
           <div class="field">
             <label>Monthly Budget</label>
@@ -1213,7 +1341,7 @@ export class LedgerMatrixApp {
             <label>Accent Color</label>
             <input name="color" type="color" value="#10b981" style="height:38px;padding:3px;" />
           </div>
-          <div class="field" style="justify-content:flex-end;">
+          <div class="field" style="justify-content:center;">
             <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" name="rollover" checked /> Enable Rollover</label>
             <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" name="essential" /> Essential Living Cost</label>
           </div>
@@ -1429,6 +1557,69 @@ export class LedgerMatrixApp {
       this.state.settings.extraDebtPaymentCents,
       this.state.settings.activeMonth
     );
+    const hasDebts = this.state.debts.length > 0;
+    const savedInterest = Math.max(0, comparison.interestSavedWithAvalancheCents);
+    const savedMonths = Math.max(0, comparison.monthsSavedWithAvalanche);
+
+    const highlightBanner = hasDebts && !comparison.avalanche.unpayable && !comparison.snowball.unpayable
+      ? savedInterest > 0 || savedMonths > 0
+        ? `
+          <div class="avalanche-highlight">
+            <div class="avalanche-highlight-badge">Recommended Strategy</div>
+            <div class="avalanche-highlight-headline tabular">
+              Avalanche saves <strong>${esc(formatMoney(savedInterest, currency))}</strong> in interest${
+                savedMonths > 0
+                  ? ` &amp; finishes <strong>${savedMonths} ${savedMonths === 1 ? 'month' : 'months'} faster</strong>`
+                  : ' on the same payoff timeline'
+              }
+            </div>
+            <p class="avalanche-highlight-sub">
+              Attacking your highest-APR balance first shrinks monthly interest compounding while Snowball clears smaller low-APR balances first.
+            </p>
+          </div>
+        `
+        : `
+          <div class="avalanche-highlight is-neutral">
+            <div class="avalanche-highlight-badge">Strategy Comparison</div>
+            <div class="avalanche-highlight-headline">
+              Both strategies produce the same payoff timeline for your current accounts.
+            </div>
+            <p class="avalanche-highlight-sub">
+              When your smallest debt also carries the highest APR, Snowball and Avalanche follow the exact same order.
+            </p>
+          </div>
+        `
+      : '';
+
+    const payoffOrderHtml =
+      hasDebts && comparison.avalanche.payoffOrder.length > 1
+        ? `
+          <div class="payoff-order-grid">
+            <div class="payoff-order-box">
+              <div class="payoff-order-title"><i class="dot" style="background:var(--accent-emerald)"></i>Avalanche Payoff Order</div>
+              <ol class="payoff-order-list">
+                ${comparison.avalanche.payoffOrder
+                  .map(
+                    (item) =>
+                      `<li><span>${esc(item.name)}</span><strong class="tabular">Mo ${item.payoffMonthIndex} (${esc(formatMonthLabel(item.payoffDate, true))})</strong></li>`
+                  )
+                  .join('')}
+              </ol>
+            </div>
+            <div class="payoff-order-box">
+              <div class="payoff-order-title"><i class="dot" style="background:var(--accent-amber)"></i>Snowball Payoff Order</div>
+              <ol class="payoff-order-list">
+                ${comparison.snowball.payoffOrder
+                  .map(
+                    (item) =>
+                      `<li><span>${esc(item.name)}</span><strong class="tabular">Mo ${item.payoffMonthIndex} (${esc(formatMonthLabel(item.payoffDate, true))})</strong></li>`
+                  )
+                  .join('')}
+              </ol>
+            </div>
+          </div>
+        `
+        : '';
 
     return `
       <div class="card" style="margin-bottom:20px;">
@@ -1445,27 +1636,43 @@ export class LedgerMatrixApp {
         </div>
         <input type="range" min="0" max="2500" step="25" value="${extraDollars}" data-bind="extra-debt-slider" />
 
+        ${highlightBanner}
+
         <div class="pill-summary">
           <div class="stat-pill">
-            <small>Snowball Payoff (Smallest First)</small>
-            <strong class="tabular text-amber">${comparison.snowball.unpayable ? 'Unpayable' : `${comparison.snowball.monthsToPayoff} mo (${formatMonthLabel(comparison.snowball.payoffDate, true)})`}</strong>
-            <div class="kpi-meta tabular">Interest: ${esc(formatMoney(comparison.snowball.totalInterestCents, currency))}</div>
-          </div>
-          <div class="stat-pill">
             <small>Avalanche Payoff (Highest APR First)</small>
-            <strong class="tabular text-emerald">${comparison.avalanche.unpayable ? 'Unpayable' : `${comparison.avalanche.monthsToPayoff} mo (${formatMonthLabel(comparison.avalanche.payoffDate, true)})`}</strong>
-            <div class="kpi-meta tabular">Interest: ${esc(formatMoney(comparison.avalanche.totalInterestCents, currency))}</div>
+            <strong class="tabular text-emerald">${
+              !hasDebts
+                ? '—'
+                : comparison.avalanche.unpayable
+                  ? 'Unpayable'
+                  : `${comparison.avalanche.monthsToPayoff} mo (${formatMonthLabel(comparison.avalanche.payoffDate, true)})`
+            }</strong>
+            <div class="kpi-meta tabular">Total interest: ${esc(formatMoney(comparison.avalanche.totalInterestCents, currency))}</div>
           </div>
           <div class="stat-pill">
-            <small>Avalanche Advantage</small>
-            <strong class="tabular text-cyan">${esc(formatMoney(Math.max(0, comparison.interestSavedWithAvalancheCents), currency))} saved</strong>
-            <div class="kpi-meta">${comparison.monthsSavedWithAvalanche > 0 ? `${comparison.monthsSavedWithAvalanche} month(s) faster` : 'Same timeline, lower interest'}</div>
+            <small>Snowball Payoff (Smallest First)</small>
+            <strong class="tabular text-amber">${
+              !hasDebts
+                ? '—'
+                : comparison.snowball.unpayable
+                  ? 'Unpayable'
+                  : `${comparison.snowball.monthsToPayoff} mo (${formatMonthLabel(comparison.snowball.payoffDate, true)})`
+            }</strong>
+            <div class="kpi-meta tabular">Total interest: ${esc(formatMoney(comparison.snowball.totalInterestCents, currency))}</div>
+          </div>
+          <div class="stat-pill">
+            <small>Total Debt Balance</small>
+            <strong class="tabular">${esc(formatMoney(comparison.avalanche.initialDebtCents, currency))}</strong>
+            <div class="kpi-meta tabular">${this.state.debts.length} active account${this.state.debts.length === 1 ? '' : 's'}</div>
           </div>
         </div>
 
         <div style="margin-top:18px;">
           ${renderDebtComparisonChart(comparison, currency)}
         </div>
+
+        ${payoffOrderHtml}
       </div>
 
       <div class="two-col-grid">
@@ -1502,13 +1709,32 @@ export class LedgerMatrixApp {
         </div>
 
         <div class="card">
-          <div class="card-header"><h2 class="card-title">Add Debt Account</h2></div>
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Add Debt Account</h2>
+              <p class="card-subtitle">Balances recalculate Snowball and Avalanche curves immediately.</p>
+            </div>
+          </div>
           <form data-form="add-debt" class="form-grid">
-            <div class="field"><label>Account Name</label><input name="name" placeholder="Credit Card / Student Loan" required /></div>
-            <div class="field"><label>Current Balance</label><input name="balance" placeholder="4500.00" required /></div>
-            <div class="field"><label>APR (%)</label><input name="apr" type="number" step="0.01" min="0" max="99" placeholder="19.99" required /></div>
-            <div class="field"><label>Minimum Monthly Payment</label><input name="minPayment" placeholder="125.00" required /></div>
-            <div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-primary">Add Debt</button></div>
+            <div class="field field-full">
+              <label>Account Name</label>
+              <input name="name" placeholder="e.g. Visa Sapphire or Auto Loan" required />
+            </div>
+            <div class="field">
+              <label>Current Balance</label>
+              <input name="balance" placeholder="4500.00" required />
+            </div>
+            <div class="field">
+              <label>APR (%)</label>
+              <input name="apr" type="number" step="0.01" min="0" max="99" placeholder="19.99" required />
+            </div>
+            <div class="field">
+              <label>Minimum Monthly Payment</label>
+              <input name="minPayment" placeholder="125.00" required />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary">Add Debt</button>
+            </div>
           </form>
         </div>
       </div>
@@ -1517,7 +1743,7 @@ export class LedgerMatrixApp {
 
   private renderForecastTab(snapshot: ReturnType<typeof computeMonthlyBudgetSnapshot>): string {
     const currency = this.state.settings.currency;
-    const baselineIncome = snapshot.incomeCents > 0 ? snapshot.incomeCents : 600_000;
+    const baselineIncome = snapshot.incomeCents;
     const forecastPoints = computeNetWorthForecast({
       startMonth: this.state.settings.activeMonth,
       monthlyIncomeCents: baselineIncome,
@@ -1535,15 +1761,22 @@ export class LedgerMatrixApp {
       snapshot.essentialSpendCents,
       this.state.forecast.targetRunwayMonths
     );
+    const hasRunwayData = runway.monthlyEssentialExpensesCents > 0;
 
     return `
       <div class="card" style="margin-bottom:20px;">
         <div class="card-header">
           <div>
             <h2 class="card-title">12-Month Net-Worth & Savings Runway Forecast</h2>
-            <p class="card-subtitle">Interactive compounding model driven by your savings rate, expected return, and debt payoff.</p>
+            <p class="card-subtitle">${
+              baselineIncome > 0
+                ? `Compounding model based on ${esc(formatMoney(baselineIncome, currency))}/mo active income, expected return, and debt payoff.`
+                : 'Add an income transaction or set cash & investment balances below to model your 12-month trajectory.'
+            }</p>
           </div>
-          <span class="badge badge-healthy tabular">12-Mo Gain: ${esc(formatMoney(deltaNw, currency, { signed: true }))}</span>
+          <span class="badge ${deltaNw > 0 ? 'badge-healthy' : 'badge-neutral'} tabular">12-Mo Change: ${esc(
+            deltaNw === 0 ? formatMoney(0, currency) : formatMoney(deltaNw, currency, { signed: true })
+          )}</span>
         </div>
 
         <div class="three-col-grid" style="margin-bottom:16px;">
@@ -1580,9 +1813,9 @@ export class LedgerMatrixApp {
 
         <div class="pill-summary">
           <div class="stat-pill"><small>Starting Net Worth</small><strong class="tabular">${esc(formatMoney(startPt.netWorthCents, currency))}</strong></div>
-          <div class="stat-pill"><small>Projected 12-Mo Net Worth</small><strong class="tabular text-emerald">${esc(formatMoney(endPt.netWorthCents, currency))}</strong></div>
-          <div class="stat-pill"><small>Emergency Runway</small><strong class="tabular">${runway.runwayMonths.toFixed(1)} / ${runway.targetRunwayMonths} mo</strong></div>
-          <div class="stat-pill"><small>Runway Gap</small><strong class="tabular">${runway.gapCents === 0 ? 'Funded!' : esc(formatMoney(runway.gapCents, currency))}</strong></div>
+          <div class="stat-pill"><small>Projected 12-Mo Net Worth</small><strong class="tabular ${endPt.netWorthCents > 0 ? 'text-emerald' : ''}">${esc(formatMoney(endPt.netWorthCents, currency))}</strong></div>
+          <div class="stat-pill"><small>Emergency Runway</small><strong class="tabular ${hasRunwayData ? '' : 'text-muted'}">${hasRunwayData ? `${runway.runwayMonths.toFixed(1)} / ${runway.targetRunwayMonths} mo` : '—'}</strong></div>
+          <div class="stat-pill"><small>Runway Gap</small><strong class="tabular ${hasRunwayData ? '' : 'text-muted'}">${!hasRunwayData ? 'No data yet' : runway.gapCents === 0 ? 'Funded!' : esc(formatMoney(runway.gapCents, currency))}</strong></div>
         </div>
       </div>
 
@@ -1624,7 +1857,7 @@ export class LedgerMatrixApp {
         <div class="card">
           <div class="card-header"><h2 class="card-title">Add Savings Goal</h2></div>
           <form data-form="add-goal" class="form-grid">
-            <div class="field"><label>Goal Name</label><input name="name" placeholder="Emergency Reserve" required /></div>
+            <div class="field field-full"><label>Goal Name</label><input name="name" placeholder="e.g. 6-Month Emergency Reserve or Japan Trip" required /></div>
             <div class="field"><label>Target Amount</label><input name="target" placeholder="15000.00" required /></div>
             <div class="field"><label>Saved So Far</label><input name="current" placeholder="3500.00" value="0.00" /></div>
             <div class="field"><label>Monthly Contribution</label><input name="monthly" placeholder="450.00" value="250.00" /></div>
@@ -1726,7 +1959,7 @@ export class LedgerMatrixApp {
           </div>
 
           <div style="border-top:1px solid var(--border-subtle);padding-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
-            <button type="button" class="btn" data-action="load-demo">Load Realistic Demo</button>
+            <button type="button" class="btn" data-action="load-demo">Load 6-Month Sample Budget</button>
             <button type="button" class="btn btn-danger" data-action="reset-blank">Reset to Blank Workspace</button>
           </div>
         </div>

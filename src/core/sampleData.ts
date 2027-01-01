@@ -2,13 +2,15 @@ import type { CategoryEnvelope, WorkspaceState } from '../types.js';
 import { getCurrentMonth, shiftMonth } from './budget.js';
 import { dollarsToCents } from './money.js';
 
-export function createDefaultEnvelopes(): CategoryEnvelope[] {
+export function createDefaultEnvelopes(options: { zeroBudget?: boolean } = {}): CategoryEnvelope[] {
+  const zero = options.zeroBudget === true;
+  const budget = (dollars: number) => (zero ? 0 : dollarsToCents(dollars));
   return [
     {
       id: 'housing',
       name: 'Housing & Utilities',
       color: '#38bdf8',
-      monthlyBudgetCents: dollarsToCents(2100),
+      monthlyBudgetCents: budget(2100),
       rollover: false,
       essential: true
     },
@@ -16,7 +18,7 @@ export function createDefaultEnvelopes(): CategoryEnvelope[] {
       id: 'groceries',
       name: 'Groceries',
       color: '#34d399',
-      monthlyBudgetCents: dollarsToCents(650),
+      monthlyBudgetCents: budget(650),
       rollover: true,
       essential: true
     },
@@ -24,7 +26,7 @@ export function createDefaultEnvelopes(): CategoryEnvelope[] {
       id: 'transport',
       name: 'Transport & Transit',
       color: '#a78bfa',
-      monthlyBudgetCents: dollarsToCents(320),
+      monthlyBudgetCents: budget(320),
       rollover: true,
       essential: true
     },
@@ -32,7 +34,7 @@ export function createDefaultEnvelopes(): CategoryEnvelope[] {
       id: 'investments',
       name: 'Investments & Index',
       color: '#10b981',
-      monthlyBudgetCents: dollarsToCents(1200),
+      monthlyBudgetCents: budget(1200),
       rollover: false,
       essential: false
     },
@@ -40,7 +42,7 @@ export function createDefaultEnvelopes(): CategoryEnvelope[] {
       id: 'emergency',
       name: 'Emergency Fund',
       color: '#22d3ee',
-      monthlyBudgetCents: dollarsToCents(500),
+      monthlyBudgetCents: budget(500),
       rollover: true,
       essential: false
     },
@@ -48,7 +50,7 @@ export function createDefaultEnvelopes(): CategoryEnvelope[] {
       id: 'dining',
       name: 'Dining & Coffee',
       color: '#fbbf24',
-      monthlyBudgetCents: dollarsToCents(300),
+      monthlyBudgetCents: budget(300),
       rollover: false,
       essential: false
     },
@@ -56,7 +58,7 @@ export function createDefaultEnvelopes(): CategoryEnvelope[] {
       id: 'fun',
       name: 'Fun & Subscriptions',
       color: '#f472b6',
-      monthlyBudgetCents: dollarsToCents(280),
+      monthlyBudgetCents: budget(280),
       rollover: true,
       essential: false
     },
@@ -64,7 +66,7 @@ export function createDefaultEnvelopes(): CategoryEnvelope[] {
       id: 'health',
       name: 'Health & Fitness',
       color: '#fb7185',
-      monthlyBudgetCents: dollarsToCents(200),
+      monthlyBudgetCents: budget(200),
       rollover: true,
       essential: true
     }
@@ -78,17 +80,17 @@ export function createEmptyWorkspace(activeMonth = getCurrentMonth()): Workspace
       currency: 'USD',
       theme: 'dark',
       activeMonth,
-      extraDebtPaymentCents: dollarsToCents(250)
+      extraDebtPaymentCents: 0
     },
-    envelopes: createDefaultEnvelopes(),
+    envelopes: createDefaultEnvelopes({ zeroBudget: true }),
     transactions: [],
     recurringTemplates: [],
     debts: [],
     goals: [],
     forecast: {
-      liquidCashCents: dollarsToCents(5000),
-      investmentBalanceCents: dollarsToCents(15000),
-      savingsRatePct: 22,
+      liquidCashCents: 0,
+      investmentBalanceCents: 0,
+      savingsRatePct: 20,
       annualReturnPct: 7,
       investmentAllocationPct: 70,
       targetRunwayMonths: 6
@@ -183,7 +185,7 @@ export function createRealisticDemoWorkspace(activeMonth = getCurrentMonth()): W
       currency: 'USD',
       theme: 'dark',
       activeMonth,
-      extraDebtPaymentCents: dollarsToCents(350)
+      extraDebtPaymentCents: dollarsToCents(250)
     },
     envelopes,
     transactions,
@@ -248,22 +250,22 @@ export function createRealisticDemoWorkspace(activeMonth = getCurrentMonth()): W
       {
         id: 'debt_card_1',
         name: 'Sapphire Rewards Card',
-        balanceCents: dollarsToCents(4850),
-        apr: 23.99,
-        minPaymentCents: dollarsToCents(145)
+        balanceCents: dollarsToCents(9800),
+        apr: 24.99,
+        minPaymentCents: dollarsToCents(245)
       },
       {
         id: 'debt_auto',
-        name: 'Hybrid Auto Loan',
-        balanceCents: dollarsToCents(11200),
-        apr: 6.45,
-        minPaymentCents: dollarsToCents(285)
+        name: 'Used Hybrid Auto Loan',
+        balanceCents: dollarsToCents(5400),
+        apr: 6.25,
+        minPaymentCents: dollarsToCents(145)
       },
       {
-        id: 'debt_store',
-        name: 'Laptop 18-Mo Financing',
-        balanceCents: dollarsToCents(1650),
-        apr: 14.9,
+        id: 'debt_personal',
+        name: 'Credit Union Personal Loan',
+        balanceCents: dollarsToCents(3200),
+        apr: 4.9,
         minPaymentCents: dollarsToCents(95)
       }
     ],

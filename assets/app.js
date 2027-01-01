@@ -1,14 +1,14 @@
-var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",symbol:"\u20AC",label:"EUR (\u20AC)",decimals:2},GBP:{code:"GBP",symbol:"\xA3",label:"GBP (\xA3)",decimals:2},AUD:{code:"AUD",symbol:"A$",label:"AUD (A$)",decimals:2},JPY:{code:"JPY",symbol:"\xA5",label:"JPY (\xA5)",decimals:0}},K=Object.values(H);function x(o){return!Number.isFinite(o)||o===0?0:(o<0?-1:1)*Math.round((Math.abs(o)+Number.EPSILON)*100)}function u(o){if(!Number.isFinite(o))return 0;let t=Math.round(o);return t===0?0:t}function I(o){let t=0;for(let s of o)t+=u(s);return t===0?0:t}function L(o,t){if(!Number.isFinite(o)||!Number.isFinite(t)||o===0||t===0)return 0;let s=Math.round(t*1e3);return u(u(o)*s/12e5)}function A(o){let t=o.trim();if(!t)return 0;let s=/^\(.*\)$/.test(t),i=t.includes("-"),a=s||i,n=t.replace(/[^0-9.,]/g,"");if(!n)return 0;let e=n.lastIndexOf(","),r=n.lastIndexOf(".");e>r?n.length-e-1<=2?n=n.replace(/\./g,"").replace(",","."):n=n.replace(/,/g,""):n=n.replace(/,/g,"");let l=n.split("."),c=l[0]||"0",h="";l.length===2?h=l[1]||"":l.length>2&&(h=l.pop()||"",c=l.join(""));let f=Number.parseInt(c||"0",10);if(!Number.isFinite(f))return 0;let v=h.padEnd(3,"0"),m=Number.parseInt(v.slice(0,2),10)||0,y=(Number.parseInt(v.slice(2,3),10)||0)>=5?1:0,p=f*100+m+y;return p===0?0:a?-p:p}function b(o,t="USD",s={}){let i=H[t]||H.USD,a=u(o),n=a<0,r=Math.abs(a)/100,l;return s.compact&&r>=1e3?r>=1e6?l=`${(r/1e6).toFixed(2)}M`:l=`${(r/1e3).toFixed(1)}k`:i.decimals===0?l=Math.round(r).toLocaleString("en-US",{maximumFractionDigits:0}):l=r.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}),`${n?"-":s.signed&&a>0?"+":""}${i.symbol}${l}`}function N(o,t){let s=u(o),i=u(t);return i<=0?s>0?100:0:Math.round(s/i*1e3)/10}function R(o){let t=u(o),s=t<0?"-":"",i=Math.abs(t),a=Math.floor(i/100),n=String(i%100).padStart(2,"0");return`${s}${a}.${n}`}var wt=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];function z(){let o=new Date,t=o.getFullYear(),s=String(o.getMonth()+1).padStart(2,"0");return`${t}-${s}`}function W(o){return o.slice(0,7)}function E(o,t){let s=o.split("-"),i=Number.parseInt(s[0]||"2026",10),a=Number.parseInt(s[1]||"1",10)-1,n=new Date(Date.UTC(i,a+t,1)),e=n.getUTCFullYear(),r=String(n.getUTCMonth()+1).padStart(2,"0");return`${e}-${r}`}function D(o,t=!1){let s=o.split("-"),i=s[0]||"",a=Math.max(0,Math.min(11,(Number.parseInt(s[1]||"1",10)||1)-1)),n=wt[a]||"Jan";return t?`${n} ${i}`:n}function Tt(o,t){let s=[];for(let i=t-1;i>=0;i--)s.push(E(o,-i));return s}function Q(o,t){let s=o.monthlyOverrides?.[t];return typeof s=="number"&&Number.isFinite(s)?u(s):u(o.monthlyBudgetCents)}function St(o,t,s){if(!o.rollover)return 0;let i=null;for(let l of t){let c=W(l.date);c<s&&(!i||c<i)&&(i=c)}if(o.monthlyOverrides)for(let l of Object.keys(o.monthlyOverrides))l<s&&(!i||l<i)&&(i=l);if(!i)return 0;let a=new Map;for(let l of t){if(l.type!=="expense"||l.categoryId!==o.id)continue;let c=W(l.date);c<s&&a.set(c,u((a.get(c)??0)+l.amountCents))}let n=0,e=i,r=0;for(;e<s&&r<120;){let l=Q(o,e),c=a.get(e)??0;n=u(n+l-c),e=E(e,1),r++}return n}function kt(o,t){return o>t?"overspent":t>0&&o*100>=t*80?"warning":"healthy"}function X(o,t,s){let i=s.filter(m=>W(m.date)===o),a=I(i.filter(m=>m.type==="income").map(m=>m.amountCents)),n=I(i.filter(m=>m.type==="expense").map(m=>m.amountCents)),e=u(a-n),r=new Map;for(let m of i)m.type==="expense"&&r.set(m.categoryId,u((r.get(m.categoryId)??0)+m.amountCents));let l=t.map(m=>{let w=Q(m,o),y=St(m,s,o),p=r.get(m.id)??0,C=u(w+y),T=u(C-p),$=C>0?N(p,C):p>0?100:0,F=kt(p,C);return{envelope:m,budgetedCents:w,rolloverCents:y,spentCents:p,availableCents:T,utilizationPct:$,status:F}}),c=I(l.map(m=>m.budgetedCents)),h=u(a-c),f=I(l.filter(m=>m.envelope.essential).map(m=>Math.max(m.spentCents,m.budgetedCents))),v=a>0?Math.round(e/a*1e3)/10:0;return{month:o,incomeCents:a,totalExpenseCents:n,netCashFlowCents:e,totalBudgetedCents:c,readyToAssignCents:h,envelopeSummaries:l,essentialSpendCents:f,savingsRatePct:v}}function Z(o,t,s=6){let i=Tt(t,s),a=new Map;for(let n of i)a.set(n,{income:0,expense:0});for(let n of o){let e=W(n.date),r=a.get(e);r&&(n.type==="income"?r.income=u(r.income+n.amountCents):r.expense=u(r.expense+n.amountCents))}return i.map(n=>{let e=a.get(n)||{income:0,expense:0};return{month:n,label:D(n),incomeCents:e.income,expenseCents:e.expense,netCents:u(e.income-e.expense)}})}function tt(o,t,s){let i=new Map(t.map(r=>[r.id,r])),a=new Map;for(let r of s)r.type==="expense"&&W(r.date)===o&&a.set(r.categoryId,u((a.get(r.categoryId)??0)+r.amountCents));let n=I([...a.values()]);if(n<=0)return[];let e=[];for(let[r,l]of a.entries()){if(l<=0)continue;let c=i.get(r);e.push({categoryId:r,name:c?.name??"Uncategorized",color:c?.color??"#64748b",spentCents:l,sharePct:N(l,n)})}return e.sort((r,l)=>l.spentCents-r.spentCents)}var Pt=600;function It(o,t){return o.filter(s=>s.balanceCents>0).sort((s,i)=>t==="snowball"?s.balanceCents!==i.balanceCents?s.balanceCents-i.balanceCents:i.apr-s.apr:s.apr!==i.apr?i.apr-s.apr:s.balanceCents-i.balanceCents)}function U(o,t){return o<=0||t<=0?0:L(o,t)}function et(o,t,s,i){let a=o.filter(y=>u(y.balanceCents)>0),n=I(a.map(y=>y.balanceCents));if(a.length===0||n<=0)return{strategy:s,monthsToPayoff:0,payoffDate:i,totalInterestCents:0,totalPaidCents:0,initialDebtCents:0,unpayable:!1,schedule:[{monthIndex:0,monthLabel:D(i,!0),totalRemainingCents:0,interestPaidCents:0,principalPaidCents:0}],payoffOrder:[]};let e=a.map(y=>({id:y.id,name:y.name,balanceCents:u(y.balanceCents),apr:Math.max(0,y.apr),minPaymentCents:Math.max(0,u(y.minPaymentCents)),interestPaidCents:0,paidOffMonth:null})),r=u(I(e.map(y=>y.minPaymentCents))+Math.max(0,u(t))),l=[{monthIndex:0,monthLabel:D(i,!0),totalRemainingCents:n,interestPaidCents:0,principalPaidCents:0}],c=[],h=0,f=0,v=0,m=!1,w=0;for(;v<Pt;){let y=I(e.map(M=>M.balanceCents));if(y<=0)break;v++;let p=0,C=0;for(let M of e){if(M.balanceCents<=0)continue;let g=U(M.balanceCents,M.apr);M.balanceCents=u(M.balanceCents+g),M.interestPaidCents=u(M.interestPaidCents+g),p=u(p+g),h=u(h+g)}if(r<=0||v===1&&r<=p){m=!0;break}let T=r;for(let M of e){if(M.balanceCents<=0||T<=0)continue;let g=Math.min(M.balanceCents,M.minPaymentCents,T);M.balanceCents=u(M.balanceCents-g),T=u(T-g),C=u(C+g),f=u(f+g),M.balanceCents===0&&M.paidOffMonth===null&&(M.paidOffMonth=v,c.push({debtId:M.id,name:M.name,payoffMonthIndex:v,payoffDate:E(i,v),interestPaidCents:M.interestPaidCents}))}for(;T>0;){let g=It(e,s)[0];if(!g)break;let S=Math.min(g.balanceCents,T);g.balanceCents=u(g.balanceCents-S),T=u(T-S),C=u(C+S),f=u(f+S),g.balanceCents===0&&g.paidOffMonth===null&&(g.paidOffMonth=v,c.push({debtId:g.id,name:g.name,payoffMonthIndex:v,payoffDate:E(i,v),interestPaidCents:g.interestPaidCents}))}let $=I(e.map(M=>M.balanceCents)),F=Math.max(0,u(C-p));if(l.push({monthIndex:v,monthLabel:D(E(i,v),!0),totalRemainingCents:$,interestPaidCents:p,principalPaidCents:F}),$<=0)break;if($>=y){if(w++,w>=2){m=!0;break}}else w=0}return I(e.map(y=>y.balanceCents))>0&&(m=!0),{strategy:s,monthsToPayoff:v,payoffDate:E(i,v),totalInterestCents:h,totalPaidCents:f,initialDebtCents:n,unpayable:m,schedule:l,payoffOrder:c}}function st(o,t,s){let i=et(o,t,"snowball",s),a=et(o,t,"avalanche",s),n=u(i.totalInterestCents-a.totalInterestCents),e=i.monthsToPayoff-a.monthsToPayoff,r="tie";return n>0||e>0?r="avalanche":(n<0||e<0)&&(r="snowball"),{snowball:i,avalanche:a,interestSavedWithAvalancheCents:n,monthsSavedWithAvalanche:e,recommendedStrategy:r}}function at(o){let t=Math.max(1,Math.min(60,o.horizonMonths??12)),{assumptions:s,monthlyIncomeCents:i,startMonth:a}=o,n=u(s.liquidCashCents),e=u(s.investmentBalanceCents),r=o.debts.map(C=>({balance:Math.max(0,u(C.balanceCents)),apr:Math.max(0,C.apr),minPay:Math.max(0,u(C.minPaymentCents))})),l=u(I(r.map(C=>C.minPay))+Math.max(0,u(o.extraDebtPaymentCents))),c=Math.max(0,Math.min(95,s.savingsRatePct)),h=u(Math.max(0,u(i))*Math.round(c*10)/1e3),f=Math.max(0,Math.min(100,s.investmentAllocationPct)),v=u(h*f/100),m=u(h-v),w=I(r.map(C=>C.balance)),y=[{monthIndex:0,month:a,label:D(a),cashCents:n,investmentsCents:e,debtCents:w,netWorthCents:u(n+e-w),cumulativeSavingsCents:0}],p=0;for(let C=1;C<=t;C++){let T=L(e,s.annualReturnPct);e=u(e+T+v),n=u(n+m),p=u(p+h);let $=l;for(let g of r){if(g.balance<=0)continue;let S=U(g.balance,g.apr);g.balance=u(g.balance+S);let P=Math.min(g.balance,g.minPay,$);g.balance=u(g.balance-P),$=u($-P)}if($>0){let g=[...r].filter(S=>S.balance>0).sort((S,P)=>P.apr-S.apr);for(let S of g){if($<=0)break;let P=Math.min(S.balance,$);S.balance=u(S.balance-P),$=u($-P)}}let F=I(r.map(g=>g.balance)),M=E(a,C);y.push({monthIndex:C,month:M,label:D(M),cashCents:n,investmentsCents:e,debtCents:F,netWorthCents:u(n+e-F),cumulativeSavingsCents:p})}return y}function _(o,t,s){let i=Math.max(0,u(o)),a=Math.max(0,u(t)),n=Math.max(1,s),e=a>0?Math.round(i/a*10)/10:i>0?99:0,r=u(a*n),l=Math.max(0,u(r-i)),c="critical";return e>=n?c="strong":e>=n*.5&&(c="building"),{liquidCashCents:i,monthlyEssentialExpensesCents:a,runwayMonths:e,targetRunwayMonths:n,gapCents:l,status:c}}function nt(o){let t=Math.max(0,u(o.targetCents-o.currentCents)),s=Math.min(100,N(o.currentCents,o.targetCents)),i=t===0?0:o.monthlyContributionCents>0?Math.ceil(t/o.monthlyContributionCents):null;return{goal:o,progressPct:s,remainingCents:t,monthsToTarget:i}}function Et(o){let t=o.charCodeAt(0)===65279?o.slice(1):o,s=!1,i=0,a=0;for(let n=0;n<t.length;n++){let e=t[n];if(e==='"'){if(s&&t[n+1]==='"'){n++;continue}s=!s;continue}if(!s){if(e===`
-`||e==="\r")break;e===","?i++:e===";"&&a++}}return a>i&&i===0?";":","}function it(o,t){if(!o)return[];let s=o.charCodeAt(0)===65279?o.slice(1):o,i=t??Et(s),a=[],n=[],e="",r=!1,l=!1,c=0;for(;c<s.length;){let h=s[c];if(r){if(h==='"'){if(c+1<s.length&&s[c+1]==='"'){e+='"',c+=2;continue}r=!1,c++;continue}e+=h,c++;continue}if(h==='"'&&e.length===0&&!l){r=!0,l=!0,c++;continue}if(h===i){n.push(l?e:e.trim()),e="",l=!1,c++;continue}if(h==="\r"){c+1<s.length&&s[c+1]===`
-`?c+=2:c++,n.push(l?e:e.trim()),a.push(n),n=[],e="",l=!1;continue}if(h===`
-`){n.push(l?e:e.trim()),a.push(n),n=[],e="",l=!1,c++;continue}e+=h,c++}return(e.length>0||n.length>0||l)&&(n.push(l?e:e.trim()),a.push(n)),a.filter(h=>h.some(f=>f.trim().length>0))}function j(o,t){if(!t||!o)return o;let s=o[0];return s==="="||s==="@"||s==="	"||s==="\r"?`'${o}`:o}function At(o){return/[",\r\n]/.test(o)?`"${o.replace(/"/g,'""')}"`:o}function Dt(o){return o.map(t=>t.map(s=>At(s)).join(",")).join(`\r
-`)}function Ft(o){let t=o.trim();if(!t)return null;let s=t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[\sT])/);if(s){let n=Number.parseInt(s[1],10),e=Number.parseInt(s[2],10),r=Number.parseInt(s[3],10);return e>=1&&e<=12&&r>=1&&r<=31?`${String(n).padStart(4,"0")}-${String(e).padStart(2,"0")}-${String(r).padStart(2,"0")}`:null}let i=t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:$|\s)/);if(i){let n=Number.parseInt(i[1],10),e=Number.parseInt(i[2],10),r=Number.parseInt(i[3],10);if(r<100&&(r+=r>=70?1900:2e3),n>12&&e<=12){let l=n;n=e,e=l}return n>=1&&n<=12&&e>=1&&e<=31?`${r}-${String(n).padStart(2,"0")}-${String(e).padStart(2,"0")}`:null}let a=Date.parse(t);if(!Number.isNaN(a)){let n=new Date(a),e=n.getUTCFullYear(),r=String(n.getUTCMonth()+1).padStart(2,"0"),l=String(n.getUTCDate()).padStart(2,"0");return`${e}-${r}-${l}`}return null}function ot(o){let t=o.map(f=>f.trim().toLowerCase()),s=f=>{for(let v of f){let m=t.findIndex(w=>v.test(w));if(m!==-1)return m}return-1},i=s([/^date$/,/transaction\s*date/,/post.*date/,/booking.*date/,/date/]),a=s([/^description$/,/merchant/,/payee/,/memo/,/name/,/details/,/narrative/]),n=s([/^amount$/,/value/,/total/,/sum/]),e=s([/^debit$/,/withdrawal/,/outflow/,/charge/,/paid\s*out/]),r=s([/^credit$/,/deposit/,/inflow/,/paid\s*in/]),l=s([/^category$/,/envelope/,/group/]),c=s([/^type$/,/kind/,/direction/]),h=s([/^tags?$/,/labels?/]);return{dateCol:i!==-1?i:0,descriptionCol:a!==-1?a:Math.min(1,Math.max(0,o.length-1)),amountCol:n!==-1?n:e===-1?Math.min(2,Math.max(0,o.length-1)):-1,debitCol:e,creditCol:r,categoryCol:l,typeCol:c,tagsCol:h}}function rt(o,t,s,i){let a=i.hasHeader!==!1?1:0,n=[],e=[],r=0,l=new Map(s.map(h=>[h.name.trim().toLowerCase(),h.id])),c=new Set(s.map(h=>h.id));for(let h=a;h<o.length;h++){let f=o[h],v=t.dateCol>=0?f[t.dateCol]??"":"",m=Ft(v);if(!m){r++,e.push(`Row ${h+1}: unrecognized date "${v}"`);continue}let w=(t.descriptionCol>=0?f[t.descriptionCol]??"":"").replace(/\r?\n/g," ").trim()||"Imported Transaction",y=0;if(t.debitCol>=0||t.creditCol>=0){let $=t.debitCol>=0?f[t.debitCol]??"":"",F=t.creditCol>=0?f[t.creditCol]??"":"",M=Math.abs(A($));y=Math.abs(A(F))-M}else t.amountCol>=0&&(y=A(f[t.amountCol]??""));if(y===0){r++;continue}let p=y>0?"income":"expense";if(t.typeCol>=0){let $=(f[t.typeCol]??"").trim().toLowerCase();$==="income"||$==="credit"||$==="inflow"?p="income":($==="expense"||$==="debit"||$==="outflow")&&(p="expense")}let C=i.fallbackCategoryId;if(t.categoryCol>=0){let $=(f[t.categoryCol]??"").trim(),F=$.toLowerCase();c.has($)?C=$:l.has(F)&&(C=l.get(F))}let T=t.tagsCol>=0?(f[t.tagsCol]??"").split(/[;|]/).map($=>$.trim()).filter(Boolean):[];n.push({id:`tx_csv_${Date.now()}_${h}_${Math.random().toString(36).slice(2,7)}`,date:m,description:w,amountCents:Math.abs(y),type:p,categoryId:p==="income"?"income":C,tags:T})}return{transactions:n,skippedRows:r,errors:e}}function lt(o,t){let s=new Map(t.map(e=>[e.id,e.name])),a=[["Date","Description","Type","Amount","Category","Tags","Notes"]],n=[...o].sort((e,r)=>r.date.localeCompare(e.date));for(let e of n){let r=e.type==="expense"?`-${R(e.amountCents)}`:R(e.amountCents);a.push([e.date,j(e.description,!0),e.type,r,j(e.type==="income"?"Income":s.get(e.categoryId)??e.categoryId,!0),j(e.tags.join("; "),!0),j(e.notes??"",!0)])}return Dt(a)}function q(o){let t="";for(let s=0;s<o.length;s++)t+=String.fromCharCode(o[s]);return btoa(t)}function G(o){let t=atob(o),s=new Uint8Array(t.length);for(let i=0;i<t.length;i++)s[i]=t.charCodeAt(i);return s}async function ct(o,t,s){let i=new TextEncoder,a=await globalThis.crypto.subtle.importKey("raw",i.encode(o),"PBKDF2",!1,["deriveKey"]);return globalThis.crypto.subtle.deriveKey({name:"PBKDF2",salt:t,iterations:s,hash:"SHA-256"},a,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"])}async function dt(o,t){if(!t||t.length<4)throw new Error("Passphrase must be at least 4 characters.");let s=12e4,i=globalThis.crypto.getRandomValues(new Uint8Array(16)),a=globalThis.crypto.getRandomValues(new Uint8Array(12)),n=await ct(t,i,s),e=new TextEncoder().encode(JSON.stringify(o)),r=await globalThis.crypto.subtle.encrypt({name:"AES-GCM",iv:a},n,e),l={format:"ledgermatrix-encrypted-v1",salt:q(i),iv:q(a),ciphertext:q(new Uint8Array(r)),iterations:s};return JSON.stringify(l,null,2)}function pt(o){try{return JSON.parse(o)?.format==="ledgermatrix-encrypted-v1"}catch{return!1}}async function ut(o,t){let s=JSON.parse(o);if(s.format!=="ledgermatrix-encrypted-v1"||!s.salt||!s.iv||!s.ciphertext)throw new Error("Invalid encrypted LedgerMatrix backup file.");let i=G(s.salt),a=G(s.iv),n=G(s.ciphertext),e=await ct(t,i,s.iterations??12e4),r;try{r=await globalThis.crypto.subtle.decrypt({name:"AES-GCM",iv:a},e,n)}catch{throw new Error("Incorrect passphrase or corrupted encrypted backup.")}let l=new TextDecoder().decode(r);return J(l)}function J(o){let t=JSON.parse(o);if(!t||typeof t!="object"||!t.settings||!Array.isArray(t.envelopes)||!Array.isArray(t.transactions))throw new Error("Invalid LedgerMatrix workspace JSON structure.");return{version:typeof t.version=="number"?t.version:1,settings:{currency:t.settings.currency??"USD",theme:t.settings.theme??"dark",activeMonth:t.settings.activeMonth??new Date().toISOString().slice(0,7),extraDebtPaymentCents:Math.round(t.settings.extraDebtPaymentCents??0)},envelopes:t.envelopes,transactions:t.transactions,recurringTemplates:Array.isArray(t.recurringTemplates)?t.recurringTemplates:[],debts:Array.isArray(t.debts)?t.debts:[],goals:Array.isArray(t.goals)?t.goals:[],forecast:t.forecast??{liquidCashCents:0,investmentBalanceCents:0,savingsRatePct:20,annualReturnPct:7,investmentAllocationPct:70,targetRunwayMonths:6}}}function mt(o,t){let s=[],i=0,a=o.map(n=>{if(!n.active||n.postedMonths.includes(t))return i++,n;let e=String(Math.max(1,Math.min(28,Math.round(n.dayOfMonth)))).padStart(2,"0"),r=`${t}-${e}`;return s.push({id:`tx_rec_${n.id}_${t}_${Math.random().toString(36).slice(2,6)}`,date:r,description:n.name,amountCents:n.amountCents,type:n.type,categoryId:n.type==="income"?"income":n.categoryId,tags:[...n.tags,"recurring"].filter((l,c,h)=>h.indexOf(l)===c),recurringTemplateId:n.id}),{...n,postedMonths:[...n.postedMonths,t]}});return{createdTransactions:s,updatedTemplates:a,skippedCount:i}}function V(o,t){return o.filter(s=>s.active&&!s.postedMonths.includes(t)).length}function ht(){return[{id:"housing",name:"Housing & Utilities",color:"#38bdf8",monthlyBudgetCents:x(2100),rollover:!1,essential:!0},{id:"groceries",name:"Groceries",color:"#34d399",monthlyBudgetCents:x(650),rollover:!0,essential:!0},{id:"transport",name:"Transport & Transit",color:"#a78bfa",monthlyBudgetCents:x(320),rollover:!0,essential:!0},{id:"investments",name:"Investments & Index",color:"#10b981",monthlyBudgetCents:x(1200),rollover:!1,essential:!1},{id:"emergency",name:"Emergency Fund",color:"#22d3ee",monthlyBudgetCents:x(500),rollover:!0,essential:!1},{id:"dining",name:"Dining & Coffee",color:"#fbbf24",monthlyBudgetCents:x(300),rollover:!1,essential:!1},{id:"fun",name:"Fun & Subscriptions",color:"#f472b6",monthlyBudgetCents:x(280),rollover:!0,essential:!1},{id:"health",name:"Health & Fitness",color:"#fb7185",monthlyBudgetCents:x(200),rollover:!0,essential:!0}]}function B(o=z()){return{version:1,settings:{currency:"USD",theme:"dark",activeMonth:o,extraDebtPaymentCents:x(250)},envelopes:ht(),transactions:[],recurringTemplates:[],debts:[],goals:[],forecast:{liquidCashCents:x(5e3),investmentBalanceCents:x(15e3),savingsRatePct:22,annualReturnPct:7,investmentAllocationPct:70,targetRunwayMonths:6}}}function gt(o=z()){let t=ht(),s=[E(o,-5),E(o,-4),E(o,-3),E(o,-2),E(o,-1),o],i=[],a=1,n=(e,r,l,c,h,f,v)=>{i.push({id:`demo_tx_${a++}`,date:`${e}-${String(r).padStart(2,"0")}`,description:l,amountCents:x(c),type:h,categoryId:f,tags:v})};return s.forEach((e,r)=>{let l=r===s.length-1,c=r===2?950:r===5?450:0;n(e,1,"Bi-Weekly Payroll (Deposit 1)",3250,"income","income",["salary","recurring"]),n(e,15,"Bi-Weekly Payroll (Deposit 2)",3250,"income","income",["salary","recurring"]),c>0&&n(e,20,"Design Advisory Freelance",c,"income","income",["side-income"]),n(e,1,"Apartment Rent",1850,"expense","housing",["rent","recurring"]),n(e,8,"Electric & Fiber Internet",195+r%3*14,"expense","housing",["utilities"]),n(e,4,"Trader Joe's Weekly Run",162.45+r*4,"expense","groceries",["food"]),n(e,12,"Fresh Market Groceries",178.2-r*3,"expense","groceries",["food"]),n(e,19,"Costco Bulk Pantry",194.8+r%2*28,"expense","groceries",["food","bulk"]),l||n(e,26,"Local Produce & Bakery",88.5,"expense","groceries",["food"]),n(e,5,"Metro Pass & Fuel",148+r%2*22,"expense","transport",["commute"]),n(e,17,"Auto Insurance",124.5,"expense","transport",["insurance","recurring"]),n(e,3,"VTI / VXUS Automated Index Buy",1200,"expense","investments",["investing","recurring"]),n(e,4,"High-Yield Emergency Transfer",500,"expense","emergency",["savings"]),n(e,6,"Ramen & Izakaya Night",74.5,"expense","dining",["social"]),n(e,14,"Specialty Coffee & Lunches",92.3,"expense","dining",["coffee"]),n(e,21,"Weekend Bistro Dinner",l?158.9:86.4,"expense","dining",["social"]),n(e,9,"Cloud, Music & Streaming Bundle",54.99,"expense","fun",["subscriptions","recurring"]),n(e,18,l?"Concert Tickets & Indie Games":"Books & Cinema",l?185:112,"expense","fun",["leisure"]),n(e,10,"Climbing Gym Membership",89,"expense","health",["fitness","recurring"]),r%2===1&&n(e,22,"Dental / Pharmacy Copay",64,"expense","health",["medical"])}),{version:1,settings:{currency:"USD",theme:"dark",activeMonth:o,extraDebtPaymentCents:x(350)},envelopes:t,transactions:i,recurringTemplates:[{id:"rec_salary_1",name:"Bi-Weekly Payroll (Deposit 1)",amountCents:x(3250),type:"income",categoryId:"income",dayOfMonth:1,tags:["salary"],active:!0,postedMonths:[o]},{id:"rec_rent",name:"Apartment Rent",amountCents:x(1850),type:"expense",categoryId:"housing",dayOfMonth:1,tags:["rent"],active:!0,postedMonths:[o]},{id:"rec_index",name:"Automated Index Fund Buy",amountCents:x(1200),type:"expense",categoryId:"investments",dayOfMonth:3,tags:["investing"],active:!0,postedMonths:[o]},{id:"rec_subs",name:"Cloud, Music & Streaming Bundle",amountCents:x(54.99),type:"expense",categoryId:"fun",dayOfMonth:9,tags:["subscriptions"],active:!0,postedMonths:[]},{id:"rec_gym",name:"Climbing Gym Membership",amountCents:x(89),type:"expense",categoryId:"health",dayOfMonth:10,tags:["fitness"],active:!0,postedMonths:[]}],debts:[{id:"debt_card_1",name:"Sapphire Rewards Card",balanceCents:x(4850),apr:23.99,minPaymentCents:x(145)},{id:"debt_auto",name:"Hybrid Auto Loan",balanceCents:x(11200),apr:6.45,minPaymentCents:x(285)},{id:"debt_store",name:"Laptop 18-Mo Financing",balanceCents:x(1650),apr:14.9,minPaymentCents:x(95)}],goals:[{id:"goal_ef",name:"6-Month Emergency Reserve",targetCents:x(2e4),currentCents:x(14800),monthlyContributionCents:x(500),color:"#22d3ee"},{id:"goal_japan",name:"Kyoto & Tokyo Autumn Trip",targetCents:x(4500),currentCents:x(2950),monthlyContributionCents:x(300),color:"#f472b6"},{id:"goal_home",name:"Home Down Payment Seed",targetCents:x(6e4),currentCents:x(26400),monthlyContributionCents:x(1200),color:"#10b981"}],forecast:{liquidCashCents:x(14800),investmentBalanceCents:x(42500),savingsRatePct:26,annualReturnPct:7.5,investmentAllocationPct:72,targetRunwayMonths:6}}}var vt="ledgermatrix:workspace:v1";function bt(){try{let o=globalThis.localStorage?.getItem(vt);if(!o)return B();let t=JSON.parse(o);if(!t||!t.settings||!Array.isArray(t.envelopes))return B();let s=B();return{version:t.version??1,settings:{...s.settings,...t.settings},envelopes:t.envelopes.length>0?t.envelopes:s.envelopes,transactions:Array.isArray(t.transactions)?t.transactions:[],recurringTemplates:Array.isArray(t.recurringTemplates)?t.recurringTemplates:[],debts:Array.isArray(t.debts)?t.debts:[],goals:Array.isArray(t.goals)?t.goals:[],forecast:{...s.forecast,...t.forecast??{}}}}catch{return B()}}function ft(o){try{return globalThis.localStorage?.setItem(vt,JSON.stringify(o)),!0}catch{return!1}}function k(o){return o.replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}function yt(o,t){if(o.length===0)return'<div class="chart-empty">Add transactions to visualize monthly cash flow.</div>';let s=620,i=250,a={top:24,right:20,bottom:38,left:66},n=s-a.left-a.right,e=i-a.top-a.bottom,r=Math.max(1e4,...o.map(p=>Math.max(p.incomeCents,p.expenseCents,Math.abs(p.netCents)))),l=Math.ceil(r/1e5)*1e5||r*1.15,c=p=>a.top+e-Math.max(0,p)/l*e,h=[];for(let p=0;p<=4;p++){let C=l*p/4,T=c(C);h.push(`<line x1="${a.left}" y1="${T.toFixed(1)}" x2="${s-a.right}" y2="${T.toFixed(1)}" class="svg-grid" />`,`<text x="${a.left-8}" y="${(T+4).toFixed(1)}" text-anchor="end" class="svg-axis-label">${k(b(C,t,{compact:!0}))}</text>`)}let f=n/o.length,v=Math.min(24,Math.max(10,f*.28)),m=[],w=[],y=[];return o.forEach((p,C)=>{let T=a.left+f*C+f/2,$=c(p.incomeCents),F=Math.max(1,a.top+e-$),M=c(p.expenseCents),g=Math.max(1,a.top+e-M),S=c(Math.max(0,p.netCents)),P=`${p.label} \u2022 Income: ${b(p.incomeCents,t)} \u2022 Expense: ${b(p.expenseCents,t)} \u2022 Net: ${b(p.netCents,t,{signed:!0})}`;m.push(`<g class="chart-bar-group" data-tooltip="${k(P)}">`,`<rect x="${(T-v-2).toFixed(1)}" y="${$.toFixed(1)}" width="${v.toFixed(1)}" height="${F.toFixed(1)}" rx="4" class="bar-income"><title>${k(P)}</title></rect>`,`<rect x="${(T+2).toFixed(1)}" y="${M.toFixed(1)}" width="${v.toFixed(1)}" height="${g.toFixed(1)}" rx="4" class="bar-expense"><title>${k(P)}</title></rect>`,`<text x="${T.toFixed(1)}" y="${i-12}" text-anchor="middle" class="svg-axis-label">${k(p.label)}</text>`,"</g>"),w.push(`${T.toFixed(1)},${S.toFixed(1)}`),y.push(`<circle cx="${T.toFixed(1)}" cy="${S.toFixed(1)}" r="4" class="net-dot" data-tooltip="${k(P)}"><title>${k(P)}</title></circle>`)}),`
+var q={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",symbol:"\u20AC",label:"EUR (\u20AC)",decimals:2},GBP:{code:"GBP",symbol:"\xA3",label:"GBP (\xA3)",decimals:2},AUD:{code:"AUD",symbol:"A$",label:"AUD (A$)",decimals:2},JPY:{code:"JPY",symbol:"\xA5",label:"JPY (\xA5)",decimals:0}},rt=Object.values(q);function E(i){return!Number.isFinite(i)||i===0?0:(i<0?-1:1)*Math.round((Math.abs(i)+Number.EPSILON)*100)}function h(i){if(!Number.isFinite(i))return 0;let t=Math.round(i);return t===0?0:t}function A(i){let t=0;for(let s of i)t+=h(s);return t===0?0:t}function Y(i,t){if(!Number.isFinite(i)||!Number.isFinite(t)||i===0||t===0)return 0;let s=Math.round(t*1e3);return h(h(i)*s/12e5)}function R(i){let t=i.trim();if(!t)return 0;let s=/^\(.*\)$/.test(t),n=t.includes("-"),o=s||n,e=t.replace(/[^0-9.,]/g,"");if(!e)return 0;let a=e.lastIndexOf(","),r=e.lastIndexOf(".");a>r?e.length-a-1<=2?e=e.replace(/\./g,"").replace(",","."):e=e.replace(/,/g,""):e=e.replace(/,/g,"");let l=e.split("."),c=l[0]||"0",p="";l.length===2?p=l[1]||"":l.length>2&&(p=l.pop()||"",c=l.join(""));let m=Number.parseInt(c||"0",10);if(!Number.isFinite(m))return 0;let u=p.padEnd(3,"0"),g=Number.parseInt(u.slice(0,2),10)||0,C=(Number.parseInt(u.slice(2,3),10)||0)>=5?1:0,x=m*100+g+C;return x===0?0:o?-x:x}function z(i,t="USD"){let s=q[t]||q.USD,n=h(i),o=n<0,e=Math.abs(n)/100,a;if(e===0)a="0";else if(e>=1e6){let l=e/1e6;a=`${l.toFixed(l>=10?1:2).replace(/\.?0+$/,"")}M`}else if(e>=1e3){let l=e/1e3;a=`${l.toFixed(l>=100?0:1).replace(/\.0$/,"")}k`}else a=Math.round(e).toLocaleString("en-US",{maximumFractionDigits:0});return`${o&&a!=="0"?"-":""}${s.symbol}${a}`}function b(i,t="USD",s={}){if(s.compact){let p=z(i,t);return s.signed&&h(i)>0?`+${p}`:p}let n=q[t]||q.USD,o=h(i),e=o<0,r=Math.abs(o)/100,l;return n.decimals===0?l=Math.round(r).toLocaleString("en-US",{maximumFractionDigits:0}):l=r.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}),`${e?"-":s.signed&&o>0?"+":""}${n.symbol}${l}`}function J(i,t){let s=h(i),n=h(t);return n<=0?s>0?100:0:Math.round(s/n*1e3)/10}function j(i){let t=h(i),s=t<0?"-":"",n=Math.abs(t),o=Math.floor(n/100),e=String(n%100).padStart(2,"0");return`${s}${o}.${e}`}var Bt=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];function Q(){let i=new Date,t=i.getFullYear(),s=String(i.getMonth()+1).padStart(2,"0");return`${t}-${s}`}function H(i){return i.slice(0,7)}function I(i,t){let s=i.split("-"),n=Number.parseInt(s[0]||"2026",10),o=Number.parseInt(s[1]||"1",10)-1,e=new Date(Date.UTC(n,o+t,1)),a=e.getUTCFullYear(),r=String(e.getUTCMonth()+1).padStart(2,"0");return`${a}-${r}`}function F(i,t=!1){let s=i.split("-"),n=s[0]||"",o=Math.max(0,Math.min(11,(Number.parseInt(s[1]||"1",10)||1)-1)),e=Bt[o]||"Jan";return t?`${e} ${n}`:e}function Wt(i,t){let s=[];for(let n=t-1;n>=0;n--)s.push(I(i,-n));return s}function lt(i,t){let s=i.monthlyOverrides?.[t];return typeof s=="number"&&Number.isFinite(s)?h(s):h(i.monthlyBudgetCents)}function Nt(i,t,s){if(!i.rollover)return 0;let n=null;for(let l of t){let c=H(l.date);c<s&&(!n||c<n)&&(n=c)}if(i.monthlyOverrides)for(let l of Object.keys(i.monthlyOverrides))l<s&&(!n||l<n)&&(n=l);if(!n)return 0;let o=new Map;for(let l of t){if(l.type!=="expense"||l.categoryId!==i.id)continue;let c=H(l.date);c<s&&o.set(c,h((o.get(c)??0)+l.amountCents))}let e=0,a=n,r=0;for(;a<s&&r<120;){let l=lt(i,a),c=o.get(a)??0;e=h(e+l-c),a=I(a,1),r++}return e}function Lt(i,t){return i>t?"overspent":t>0&&i*100>=t*80?"warning":"healthy"}function ct(i,t,s){let n=s.filter(g=>H(g.date)===i),o=A(n.filter(g=>g.type==="income").map(g=>g.amountCents)),e=A(n.filter(g=>g.type==="expense").map(g=>g.amountCents)),a=h(o-e),r=new Map;for(let g of n)g.type==="expense"&&r.set(g.categoryId,h((r.get(g.categoryId)??0)+g.amountCents));let l=t.map(g=>{let M=lt(g,i),C=Nt(g,s,i),x=r.get(g.id)??0,$=h(M+C),f=h($-x),w=$>0?J(x,$):x>0?100:0,T=Lt(x,$);return{envelope:g,budgetedCents:M,rolloverCents:C,spentCents:x,availableCents:f,utilizationPct:w,status:T}}),c=A(l.map(g=>g.budgetedCents)),p=h(o-c),m=A(l.filter(g=>g.envelope.essential).map(g=>Math.max(g.spentCents,g.budgetedCents))),u=o>0?Math.round(a/o*1e3)/10:0;return{month:i,incomeCents:o,totalExpenseCents:e,netCashFlowCents:a,totalBudgetedCents:c,readyToAssignCents:p,envelopeSummaries:l,essentialSpendCents:m,savingsRatePct:u}}function dt(i,t,s=6){let n=Wt(t,s),o=new Map;for(let e of n)o.set(e,{income:0,expense:0});for(let e of i){let a=H(e.date),r=o.get(a);r&&(e.type==="income"?r.income=h(r.income+e.amountCents):r.expense=h(r.expense+e.amountCents))}return n.map(e=>{let a=o.get(e)||{income:0,expense:0};return{month:e,label:F(e),incomeCents:a.income,expenseCents:a.expense,netCents:h(a.income-a.expense)}})}function pt(i,t,s){let n=new Map(t.map(r=>[r.id,r])),o=new Map;for(let r of s)r.type==="expense"&&H(r.date)===i&&o.set(r.categoryId,h((o.get(r.categoryId)??0)+r.amountCents));let e=A([...o.values()]);if(e<=0)return[];let a=[];for(let[r,l]of o.entries()){if(l<=0)continue;let c=n.get(r);a.push({categoryId:r,name:c?.name??"Uncategorized",color:c?.color??"#64748b",spentCents:l,sharePct:J(l,e)})}return a.sort((r,l)=>l.spentCents-r.spentCents)}var Ot=600;function jt(i,t){return i.filter(s=>s.balanceCents>0).sort((s,n)=>t==="snowball"?s.balanceCents!==n.balanceCents?s.balanceCents-n.balanceCents:n.apr-s.apr:s.apr!==n.apr?n.apr-s.apr:s.balanceCents-n.balanceCents)}function X(i,t){return i<=0||t<=0?0:Y(i,t)}function ut(i,t,s,n){let o=i.filter(C=>h(C.balanceCents)>0),e=A(o.map(C=>C.balanceCents));if(o.length===0||e<=0)return{strategy:s,monthsToPayoff:0,payoffDate:n,totalInterestCents:0,totalPaidCents:0,initialDebtCents:0,unpayable:!1,schedule:[{monthIndex:0,monthLabel:F(n,!0),totalRemainingCents:0,interestPaidCents:0,principalPaidCents:0}],payoffOrder:[]};let a=o.map(C=>({id:C.id,name:C.name,balanceCents:h(C.balanceCents),apr:Math.max(0,C.apr),minPaymentCents:Math.max(0,h(C.minPaymentCents)),interestPaidCents:0,paidOffMonth:null})),r=h(A(a.map(C=>C.minPaymentCents))+Math.max(0,h(t))),l=[{monthIndex:0,monthLabel:F(n,!0),totalRemainingCents:e,interestPaidCents:0,principalPaidCents:0}],c=[],p=0,m=0,u=0,g=!1,M=0;for(;u<Ot;){let C=A(a.map(S=>S.balanceCents));if(C<=0)break;u++;let x=0,$=0;for(let S of a){if(S.balanceCents<=0)continue;let v=X(S.balanceCents,S.apr);S.balanceCents=h(S.balanceCents+v),S.interestPaidCents=h(S.interestPaidCents+v),x=h(x+v),p=h(p+v)}if(r<=0||u===1&&r<=x){g=!0;break}let f=r;for(let S of a){if(S.balanceCents<=0||f<=0)continue;let v=Math.min(S.balanceCents,S.minPaymentCents,f);S.balanceCents=h(S.balanceCents-v),f=h(f-v),$=h($+v),m=h(m+v),S.balanceCents===0&&S.paidOffMonth===null&&(S.paidOffMonth=u,c.push({debtId:S.id,name:S.name,payoffMonthIndex:u,payoffDate:I(n,u),interestPaidCents:S.interestPaidCents}))}for(;f>0;){let v=jt(a,s)[0];if(!v)break;let k=Math.min(v.balanceCents,f);v.balanceCents=h(v.balanceCents-k),f=h(f-k),$=h($+k),m=h(m+k),v.balanceCents===0&&v.paidOffMonth===null&&(v.paidOffMonth=u,c.push({debtId:v.id,name:v.name,payoffMonthIndex:u,payoffDate:I(n,u),interestPaidCents:v.interestPaidCents}))}let w=A(a.map(S=>S.balanceCents)),T=Math.max(0,h($-x));if(l.push({monthIndex:u,monthLabel:F(I(n,u),!0),totalRemainingCents:w,interestPaidCents:x,principalPaidCents:T}),w<=0)break;if(w>=C){if(M++,M>=2){g=!0;break}}else M=0}return A(a.map(C=>C.balanceCents))>0&&(g=!0),{strategy:s,monthsToPayoff:u,payoffDate:I(n,u),totalInterestCents:p,totalPaidCents:m,initialDebtCents:e,unpayable:g,schedule:l,payoffOrder:c}}function ht(i,t,s){let n=ut(i,t,"snowball",s),o=ut(i,t,"avalanche",s),e=h(n.totalInterestCents-o.totalInterestCents),a=n.monthsToPayoff-o.monthsToPayoff,r="tie";return e>0||a>0?r="avalanche":(e<0||a<0)&&(r="snowball"),{snowball:n,avalanche:o,interestSavedWithAvalancheCents:e,monthsSavedWithAvalanche:a,recommendedStrategy:r}}function mt(i){let t=Math.max(1,Math.min(60,i.horizonMonths??12)),{assumptions:s,monthlyIncomeCents:n,startMonth:o}=i,e=h(s.liquidCashCents),a=h(s.investmentBalanceCents),r=i.debts.map($=>({balance:Math.max(0,h($.balanceCents)),apr:Math.max(0,$.apr),minPay:Math.max(0,h($.minPaymentCents))})),l=h(A(r.map($=>$.minPay))+Math.max(0,h(i.extraDebtPaymentCents))),c=Math.max(0,Math.min(95,s.savingsRatePct)),p=h(Math.max(0,h(n))*Math.round(c*10)/1e3),m=Math.max(0,Math.min(100,s.investmentAllocationPct)),u=h(p*m/100),g=h(p-u),M=A(r.map($=>$.balance)),C=[{monthIndex:0,month:o,label:F(o),cashCents:e,investmentsCents:a,debtCents:M,netWorthCents:h(e+a-M),cumulativeSavingsCents:0}],x=0;for(let $=1;$<=t;$++){let f=Y(a,s.annualReturnPct);a=h(a+f+u),e=h(e+g),x=h(x+p);let w=l;for(let v of r){if(v.balance<=0)continue;let k=X(v.balance,v.apr);v.balance=h(v.balance+k);let D=Math.min(v.balance,v.minPay,w);v.balance=h(v.balance-D),w=h(w-D)}if(w>0){let v=[...r].filter(k=>k.balance>0).sort((k,D)=>D.apr-k.apr);for(let k of v){if(w<=0)break;let D=Math.min(k.balance,w);k.balance=h(k.balance-D),w=h(w-D)}}let T=A(r.map(v=>v.balance)),S=I(o,$);C.push({monthIndex:$,month:S,label:F(S),cashCents:e,investmentsCents:a,debtCents:T,netWorthCents:h(e+a-T),cumulativeSavingsCents:x})}return C}function Z(i,t,s){let n=Math.max(0,h(i)),o=Math.max(0,h(t)),e=Math.max(1,s),a=o>0?Math.round(n/o*10)/10:n>0?99:0,r=h(o*e),l=Math.max(0,h(r-n)),c="critical";return a>=e?c="strong":a>=e*.5&&(c="building"),{liquidCashCents:n,monthlyEssentialExpensesCents:o,runwayMonths:a,targetRunwayMonths:e,gapCents:l,status:c}}function gt(i){let t=Math.max(0,h(i.targetCents-i.currentCents)),s=Math.min(100,J(i.currentCents,i.targetCents)),n=t===0?0:i.monthlyContributionCents>0?Math.ceil(t/i.monthlyContributionCents):null;return{goal:i,progressPct:s,remainingCents:t,monthsToTarget:n}}function Ht(i){let t=i.charCodeAt(0)===65279?i.slice(1):i,s=!1,n=0,o=0;for(let e=0;e<t.length;e++){let a=t[e];if(a==='"'){if(s&&t[e+1]==='"'){e++;continue}s=!s;continue}if(!s){if(a===`
+`||a==="\r")break;a===","?n++:a===";"&&o++}}return o>n&&n===0?";":","}function vt(i,t){if(!i)return[];let s=i.charCodeAt(0)===65279?i.slice(1):i,n=t??Ht(s),o=[],e=[],a="",r=!1,l=!1,c=0;for(;c<s.length;){let p=s[c];if(r){if(p==='"'){if(c+1<s.length&&s[c+1]==='"'){a+='"',c+=2;continue}r=!1,c++;continue}a+=p,c++;continue}if(p==='"'&&a.length===0&&!l){r=!0,l=!0,c++;continue}if(p===n){e.push(l?a:a.trim()),a="",l=!1,c++;continue}if(p==="\r"){c+1<s.length&&s[c+1]===`
+`?c+=2:c++,e.push(l?a:a.trim()),o.push(e),e=[],a="",l=!1;continue}if(p===`
+`){e.push(l?a:a.trim()),o.push(e),e=[],a="",l=!1,c++;continue}a+=p,c++}return(a.length>0||e.length>0||l)&&(e.push(l?a:a.trim()),o.push(e)),o.filter(p=>p.some(m=>m.trim().length>0))}function V(i,t){if(!t||!i)return i;let s=i[0];return s==="="||s==="@"||s==="	"||s==="\r"?`'${i}`:i}function Ut(i){return/[",\r\n]/.test(i)?`"${i.replace(/"/g,'""')}"`:i}function _t(i){return i.map(t=>t.map(s=>Ut(s)).join(",")).join(`\r
+`)}function zt(i){let t=i.trim();if(!t)return null;let s=t.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:$|[\sT])/);if(s){let e=Number.parseInt(s[1],10),a=Number.parseInt(s[2],10),r=Number.parseInt(s[3],10);return a>=1&&a<=12&&r>=1&&r<=31?`${String(e).padStart(4,"0")}-${String(a).padStart(2,"0")}-${String(r).padStart(2,"0")}`:null}let n=t.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})(?:$|\s)/);if(n){let e=Number.parseInt(n[1],10),a=Number.parseInt(n[2],10),r=Number.parseInt(n[3],10);if(r<100&&(r+=r>=70?1900:2e3),e>12&&a<=12){let l=e;e=a,a=l}return e>=1&&e<=12&&a>=1&&a<=31?`${r}-${String(e).padStart(2,"0")}-${String(a).padStart(2,"0")}`:null}let o=Date.parse(t);if(!Number.isNaN(o)){let e=new Date(o),a=e.getUTCFullYear(),r=String(e.getUTCMonth()+1).padStart(2,"0"),l=String(e.getUTCDate()).padStart(2,"0");return`${a}-${r}-${l}`}return null}function bt(i){let t=i.map(m=>m.trim().toLowerCase()),s=m=>{for(let u of m){let g=t.findIndex(M=>u.test(M));if(g!==-1)return g}return-1},n=s([/^date$/,/transaction\s*date/,/post.*date/,/booking.*date/,/date/]),o=s([/^description$/,/merchant/,/payee/,/memo/,/name/,/details/,/narrative/]),e=s([/^amount$/,/value/,/total/,/sum/]),a=s([/^debit$/,/withdrawal/,/outflow/,/charge/,/paid\s*out/]),r=s([/^credit$/,/deposit/,/inflow/,/paid\s*in/]),l=s([/^category$/,/envelope/,/group/]),c=s([/^type$/,/kind/,/direction/]),p=s([/^tags?$/,/labels?/]);return{dateCol:n!==-1?n:0,descriptionCol:o!==-1?o:Math.min(1,Math.max(0,i.length-1)),amountCol:e!==-1?e:a===-1?Math.min(2,Math.max(0,i.length-1)):-1,debitCol:a,creditCol:r,categoryCol:l,typeCol:c,tagsCol:p}}function ft(i,t,s,n){let o=n.hasHeader!==!1?1:0,e=[],a=[],r=0,l=new Map(s.map(p=>[p.name.trim().toLowerCase(),p.id])),c=new Set(s.map(p=>p.id));for(let p=o;p<i.length;p++){let m=i[p],u=t.dateCol>=0?m[t.dateCol]??"":"",g=zt(u);if(!g){r++,a.push(`Row ${p+1}: unrecognized date "${u}"`);continue}let M=(t.descriptionCol>=0?m[t.descriptionCol]??"":"").replace(/\r?\n/g," ").trim()||"Imported Transaction",C=0;if(t.debitCol>=0||t.creditCol>=0){let w=t.debitCol>=0?m[t.debitCol]??"":"",T=t.creditCol>=0?m[t.creditCol]??"":"",S=Math.abs(R(w));C=Math.abs(R(T))-S}else t.amountCol>=0&&(C=R(m[t.amountCol]??""));if(C===0){r++;continue}let x=C>0?"income":"expense";if(t.typeCol>=0){let w=(m[t.typeCol]??"").trim().toLowerCase();w==="income"||w==="credit"||w==="inflow"?x="income":(w==="expense"||w==="debit"||w==="outflow")&&(x="expense")}let $=n.fallbackCategoryId;if(t.categoryCol>=0){let w=(m[t.categoryCol]??"").trim(),T=w.toLowerCase();c.has(w)?$=w:l.has(T)&&($=l.get(T))}let f=t.tagsCol>=0?(m[t.tagsCol]??"").split(/[;|]/).map(w=>w.trim()).filter(Boolean):[];e.push({id:`tx_csv_${Date.now()}_${p}_${Math.random().toString(36).slice(2,7)}`,date:g,description:M,amountCents:Math.abs(C),type:x,categoryId:x==="income"?"income":$,tags:f})}return{transactions:e,skippedRows:r,errors:a}}function yt(i,t){let s=new Map(t.map(a=>[a.id,a.name])),o=[["Date","Description","Type","Amount","Category","Tags","Notes"]],e=[...i].sort((a,r)=>r.date.localeCompare(a.date));for(let a of e){let r=a.type==="expense"?`-${j(a.amountCents)}`:j(a.amountCents);o.push([a.date,V(a.description,!0),a.type,r,V(a.type==="income"?"Income":s.get(a.categoryId)??a.categoryId,!0),V(a.tags.join("; "),!0),V(a.notes??"",!0)])}return _t(o)}function tt(i){let t="";for(let s=0;s<i.length;s++)t+=String.fromCharCode(i[s]);return btoa(t)}function et(i){let t=atob(i),s=new Uint8Array(t.length);for(let n=0;n<t.length;n++)s[n]=t.charCodeAt(n);return s}async function Ct(i,t,s){let n=new TextEncoder,o=await globalThis.crypto.subtle.importKey("raw",n.encode(i),"PBKDF2",!1,["deriveKey"]);return globalThis.crypto.subtle.deriveKey({name:"PBKDF2",salt:t,iterations:s,hash:"SHA-256"},o,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"])}async function xt(i,t){if(!t||t.length<4)throw new Error("Passphrase must be at least 4 characters.");let s=12e4,n=globalThis.crypto.getRandomValues(new Uint8Array(16)),o=globalThis.crypto.getRandomValues(new Uint8Array(12)),e=await Ct(t,n,s),a=new TextEncoder().encode(JSON.stringify(i)),r=await globalThis.crypto.subtle.encrypt({name:"AES-GCM",iv:o},e,a),l={format:"ledgermatrix-encrypted-v1",salt:tt(n),iv:tt(o),ciphertext:tt(new Uint8Array(r)),iterations:s};return JSON.stringify(l,null,2)}function $t(i){try{return JSON.parse(i)?.format==="ledgermatrix-encrypted-v1"}catch{return!1}}async function Mt(i,t){let s=JSON.parse(i);if(s.format!=="ledgermatrix-encrypted-v1"||!s.salt||!s.iv||!s.ciphertext)throw new Error("Invalid encrypted LedgerMatrix backup file.");let n=et(s.salt),o=et(s.iv),e=et(s.ciphertext),a=await Ct(t,n,s.iterations??12e4),r;try{r=await globalThis.crypto.subtle.decrypt({name:"AES-GCM",iv:o},a,e)}catch{throw new Error("Incorrect passphrase or corrupted encrypted backup.")}let l=new TextDecoder().decode(r);return st(l)}function st(i){let t=JSON.parse(i);if(!t||typeof t!="object"||!t.settings||!Array.isArray(t.envelopes)||!Array.isArray(t.transactions))throw new Error("Invalid LedgerMatrix workspace JSON structure.");return{version:typeof t.version=="number"?t.version:1,settings:{currency:t.settings.currency??"USD",theme:t.settings.theme??"dark",activeMonth:t.settings.activeMonth??new Date().toISOString().slice(0,7),extraDebtPaymentCents:Math.round(t.settings.extraDebtPaymentCents??0)},envelopes:t.envelopes,transactions:t.transactions,recurringTemplates:Array.isArray(t.recurringTemplates)?t.recurringTemplates:[],debts:Array.isArray(t.debts)?t.debts:[],goals:Array.isArray(t.goals)?t.goals:[],forecast:t.forecast??{liquidCashCents:0,investmentBalanceCents:0,savingsRatePct:20,annualReturnPct:7,investmentAllocationPct:70,targetRunwayMonths:6}}}function wt(i,t){let s=[],n=0,o=i.map(e=>{if(!e.active||e.postedMonths.includes(t))return n++,e;let a=String(Math.max(1,Math.min(28,Math.round(e.dayOfMonth)))).padStart(2,"0"),r=`${t}-${a}`;return s.push({id:`tx_rec_${e.id}_${t}_${Math.random().toString(36).slice(2,6)}`,date:r,description:e.name,amountCents:e.amountCents,type:e.type,categoryId:e.type==="income"?"income":e.categoryId,tags:[...e.tags,"recurring"].filter((l,c,p)=>p.indexOf(l)===c),recurringTemplateId:e.id}),{...e,postedMonths:[...e.postedMonths,t]}});return{createdTransactions:s,updatedTemplates:o,skippedCount:n}}function at(i,t){return i.filter(s=>s.active&&!s.postedMonths.includes(t)).length}function Tt(i={}){let t=i.zeroBudget===!0,s=n=>t?0:E(n);return[{id:"housing",name:"Housing & Utilities",color:"#38bdf8",monthlyBudgetCents:s(2100),rollover:!1,essential:!0},{id:"groceries",name:"Groceries",color:"#34d399",monthlyBudgetCents:s(650),rollover:!0,essential:!0},{id:"transport",name:"Transport & Transit",color:"#a78bfa",monthlyBudgetCents:s(320),rollover:!0,essential:!0},{id:"investments",name:"Investments & Index",color:"#10b981",monthlyBudgetCents:s(1200),rollover:!1,essential:!1},{id:"emergency",name:"Emergency Fund",color:"#22d3ee",monthlyBudgetCents:s(500),rollover:!0,essential:!1},{id:"dining",name:"Dining & Coffee",color:"#fbbf24",monthlyBudgetCents:s(300),rollover:!1,essential:!1},{id:"fun",name:"Fun & Subscriptions",color:"#f472b6",monthlyBudgetCents:s(280),rollover:!0,essential:!1},{id:"health",name:"Health & Fitness",color:"#fb7185",monthlyBudgetCents:s(200),rollover:!0,essential:!0}]}function U(i=Q()){return{version:1,settings:{currency:"USD",theme:"dark",activeMonth:i,extraDebtPaymentCents:0},envelopes:Tt({zeroBudget:!0}),transactions:[],recurringTemplates:[],debts:[],goals:[],forecast:{liquidCashCents:0,investmentBalanceCents:0,savingsRatePct:20,annualReturnPct:7,investmentAllocationPct:70,targetRunwayMonths:6}}}function St(i=Q()){let t=Tt(),s=[I(i,-5),I(i,-4),I(i,-3),I(i,-2),I(i,-1),i],n=[],o=1,e=(a,r,l,c,p,m,u)=>{n.push({id:`demo_tx_${o++}`,date:`${a}-${String(r).padStart(2,"0")}`,description:l,amountCents:E(c),type:p,categoryId:m,tags:u})};return s.forEach((a,r)=>{let l=r===s.length-1,c=r===2?950:r===5?450:0;e(a,1,"Bi-Weekly Payroll (Deposit 1)",3250,"income","income",["salary","recurring"]),e(a,15,"Bi-Weekly Payroll (Deposit 2)",3250,"income","income",["salary","recurring"]),c>0&&e(a,20,"Design Advisory Freelance",c,"income","income",["side-income"]),e(a,1,"Apartment Rent",1850,"expense","housing",["rent","recurring"]),e(a,8,"Electric & Fiber Internet",195+r%3*14,"expense","housing",["utilities"]),e(a,4,"Trader Joe's Weekly Run",162.45+r*4,"expense","groceries",["food"]),e(a,12,"Fresh Market Groceries",178.2-r*3,"expense","groceries",["food"]),e(a,19,"Costco Bulk Pantry",194.8+r%2*28,"expense","groceries",["food","bulk"]),l||e(a,26,"Local Produce & Bakery",88.5,"expense","groceries",["food"]),e(a,5,"Metro Pass & Fuel",148+r%2*22,"expense","transport",["commute"]),e(a,17,"Auto Insurance",124.5,"expense","transport",["insurance","recurring"]),e(a,3,"VTI / VXUS Automated Index Buy",1200,"expense","investments",["investing","recurring"]),e(a,4,"High-Yield Emergency Transfer",500,"expense","emergency",["savings"]),e(a,6,"Ramen & Izakaya Night",74.5,"expense","dining",["social"]),e(a,14,"Specialty Coffee & Lunches",92.3,"expense","dining",["coffee"]),e(a,21,"Weekend Bistro Dinner",l?158.9:86.4,"expense","dining",["social"]),e(a,9,"Cloud, Music & Streaming Bundle",54.99,"expense","fun",["subscriptions","recurring"]),e(a,18,l?"Concert Tickets & Indie Games":"Books & Cinema",l?185:112,"expense","fun",["leisure"]),e(a,10,"Climbing Gym Membership",89,"expense","health",["fitness","recurring"]),r%2===1&&e(a,22,"Dental / Pharmacy Copay",64,"expense","health",["medical"])}),{version:1,settings:{currency:"USD",theme:"dark",activeMonth:i,extraDebtPaymentCents:E(250)},envelopes:t,transactions:n,recurringTemplates:[{id:"rec_salary_1",name:"Bi-Weekly Payroll (Deposit 1)",amountCents:E(3250),type:"income",categoryId:"income",dayOfMonth:1,tags:["salary"],active:!0,postedMonths:[i]},{id:"rec_rent",name:"Apartment Rent",amountCents:E(1850),type:"expense",categoryId:"housing",dayOfMonth:1,tags:["rent"],active:!0,postedMonths:[i]},{id:"rec_index",name:"Automated Index Fund Buy",amountCents:E(1200),type:"expense",categoryId:"investments",dayOfMonth:3,tags:["investing"],active:!0,postedMonths:[i]},{id:"rec_subs",name:"Cloud, Music & Streaming Bundle",amountCents:E(54.99),type:"expense",categoryId:"fun",dayOfMonth:9,tags:["subscriptions"],active:!0,postedMonths:[]},{id:"rec_gym",name:"Climbing Gym Membership",amountCents:E(89),type:"expense",categoryId:"health",dayOfMonth:10,tags:["fitness"],active:!0,postedMonths:[]}],debts:[{id:"debt_card_1",name:"Sapphire Rewards Card",balanceCents:E(9800),apr:24.99,minPaymentCents:E(245)},{id:"debt_auto",name:"Used Hybrid Auto Loan",balanceCents:E(5400),apr:6.25,minPaymentCents:E(145)},{id:"debt_personal",name:"Credit Union Personal Loan",balanceCents:E(3200),apr:4.9,minPaymentCents:E(95)}],goals:[{id:"goal_ef",name:"6-Month Emergency Reserve",targetCents:E(2e4),currentCents:E(14800),monthlyContributionCents:E(500),color:"#22d3ee"},{id:"goal_japan",name:"Kyoto & Tokyo Autumn Trip",targetCents:E(4500),currentCents:E(2950),monthlyContributionCents:E(300),color:"#f472b6"},{id:"goal_home",name:"Home Down Payment Seed",targetCents:E(6e4),currentCents:E(26400),monthlyContributionCents:E(1200),color:"#10b981"}],forecast:{liquidCashCents:E(14800),investmentBalanceCents:E(42500),savingsRatePct:26,annualReturnPct:7.5,investmentAllocationPct:72,targetRunwayMonths:6}}}var kt="ledgermatrix:workspace:v1";function Et(){try{let i=globalThis.localStorage?.getItem(kt);if(!i)return U();let t=JSON.parse(i);if(!t||!t.settings||!Array.isArray(t.envelopes))return U();let s=U();return{version:t.version??1,settings:{...s.settings,...t.settings},envelopes:t.envelopes.length>0?t.envelopes:s.envelopes,transactions:Array.isArray(t.transactions)?t.transactions:[],recurringTemplates:Array.isArray(t.recurringTemplates)?t.recurringTemplates:[],debts:Array.isArray(t.debts)?t.debts:[],goals:Array.isArray(t.goals)?t.goals:[],forecast:{...s.forecast,...t.forecast??{}}}}catch{return U()}}function Pt(i){try{return globalThis.localStorage?.setItem(kt,JSON.stringify(i)),!0}catch{return!1}}function P(i){return i.replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}function nt(i,t,s=4){let n=Math.min(0,Number.isFinite(i)?i:0),o=Math.max(1e4,Number.isFinite(t)?t:1e4),a=Math.max(1e4,o-n)/100/s,r=Math.pow(10,Math.floor(Math.log10(Math.max(1,a)))),l=a/r,c=10;l<=1?c=1:l<=2?c=2:l<=2.5?c=2.5:l<=5&&(c=5);let p=Math.max(2500,Math.round(c*r*100)),m=n<0?Math.floor(n/p)*p:0,u=Math.max(m+p*s,Math.ceil(o/p)*p),g=[],M=Math.round((u-m)/p),C=M>6?2:1;for(let x=0;x<=M;x+=C)g.push(m+x*p);return g[g.length-1]!==u&&g.push(u),{min:m,max:u,ticks:g}}function At(i,t){let s=i.some(f=>f.incomeCents>0||f.expenseCents>0);if(i.length===0||!s)return'<div class="chart-empty">Add income or expenses to visualize your 6-month cash-flow trend.</div>';let n=620,o=252,e={top:22,right:20,bottom:38,left:60},a=n-e.left-e.right,r=o-e.top-e.bottom,l=Math.max(1e4,...i.map(f=>Math.max(f.incomeCents,f.expenseCents,Math.abs(f.netCents)))),c=nt(0,l,4),p=c.max-c.min||1,m=f=>e.top+r-(Math.max(c.min,f)-c.min)/p*r,u=[];for(let f of c.ticks){let w=m(f);u.push(`<line x1="${e.left}" y1="${w.toFixed(1)}" x2="${n-e.right}" y2="${w.toFixed(1)}" class="${f===0?"svg-axis-base":"svg-grid"}" />`,`<text x="${e.left-8}" y="${(w+4).toFixed(1)}" text-anchor="end" class="svg-axis-label tabular">${P(z(f,t))}</text>`)}let g=a/i.length,M=Math.min(24,Math.max(10,g*.28)),C=[],x=[],$=[];return i.forEach((f,w)=>{let T=e.left+g*w+g/2,S=m(f.incomeCents),v=Math.max(f.incomeCents>0?2:0,e.top+r-S),k=m(f.expenseCents),D=Math.max(f.expenseCents>0?2:0,e.top+r-k),_=m(Math.max(0,f.netCents)),W=`${f.label} \xB7 Income: ${b(f.incomeCents,t)} \xB7 Expense: ${b(f.expenseCents,t)} \xB7 Net: ${b(f.netCents,t,{signed:!0})}`;C.push(`<g class="chart-bar-group" data-tooltip="${P(W)}">`,`<rect x="${(T-M-2.5).toFixed(1)}" y="${S.toFixed(1)}" width="${M.toFixed(1)}" height="${v.toFixed(1)}" rx="4" class="bar-income"><title>${P(W)}</title></rect>`,`<rect x="${(T+2.5).toFixed(1)}" y="${k.toFixed(1)}" width="${M.toFixed(1)}" height="${D.toFixed(1)}" rx="4" class="bar-expense"><title>${P(W)}</title></rect>`,`<text x="${T.toFixed(1)}" y="${o-12}" text-anchor="middle" class="svg-axis-label">${P(f.label)}</text>`,"</g>"),x.push(`${T.toFixed(1)},${_.toFixed(1)}`),$.push(`<circle cx="${T.toFixed(1)}" cy="${_.toFixed(1)}" r="4.2" class="net-dot" data-tooltip="${P(W)}"><title>${P(W)}</title></circle>`)}),`
     <div class="svg-chart-wrap">
-      <svg viewBox="0 0 ${s} ${i}" class="svg-chart" role="img" aria-label="Monthly Cash Flow Chart">
-        ${h.join("")}
-        ${m.join("")}
-        <polyline points="${w.join(" ")}" fill="none" class="net-line" />
-        ${y.join("")}
+      <svg viewBox="0 0 ${n} ${o}" class="svg-chart" role="img" aria-label="Monthly Cash Flow Chart">
+        ${u.join("")}
+        ${C.join("")}
+        <polyline points="${x.join(" ")}" fill="none" class="net-line" />
+        ${$.join("")}
       </svg>
       <div class="chart-legend">
         <span><i class="dot" style="background:var(--accent-emerald)"></i>Income</span>
@@ -16,75 +16,86 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
         <span><i class="dot" style="background:var(--accent-cyan)"></i>Net Savings</span>
       </div>
     </div>
-  `}function Ct(o,t,s=""){if(o.length===0)return'<div class="chart-empty">No expenses recorded for this month yet.</div>';let i=o.reduce((v,m)=>v+m.spentCents,0),a=210,n=a/2,e=a/2,r=74,l=2*Math.PI*r,c=0,h=o.map(v=>{let w=(i>0?v.spentCents/i:0)*l,y=s===v.categoryId,p=`${v.name}: ${b(v.spentCents,t)} (${v.sharePct.toFixed(1)}%) \u2014 Click to filter`,C=`<circle
-      cx="${n}" cy="${e}" r="${r}"
+  `}function It(i,t,s=""){if(i.length===0)return'<div class="chart-empty">No expenses recorded for this month yet.</div>';let n=i.reduce((u,g)=>u+g.spentCents,0),o=210,e=o/2,a=o/2,r=74,l=2*Math.PI*r,c=0,p=i.map(u=>{let M=(n>0?u.spentCents/n:0)*l,C=s===u.categoryId,x=`${u.name}: ${b(u.spentCents,t)} (${u.sharePct.toFixed(1)}%) \u2014 Click to filter`,$=`<circle
+      cx="${e}" cy="${a}" r="${r}"
       fill="none"
-      stroke="${k(v.color)}"
-      stroke-width="${y?28:24}"
-      stroke-dasharray="${w.toFixed(2)} ${(l-w).toFixed(2)}"
+      stroke="${P(u.color)}"
+      stroke-width="${C?28:24}"
+      stroke-dasharray="${M.toFixed(2)} ${(l-M).toFixed(2)}"
       stroke-dashoffset="${(-c).toFixed(2)}"
-      transform="rotate(-90 ${n} ${e})"
-      class="donut-slice ${y?"is-selected":""}"
-      data-filter-category="${k(v.categoryId)}"
-      data-tooltip="${k(p)}"
-    ><title>${k(p)}</title></circle>`;return c+=w,C}),f=o.map(v=>`
-        <button type="button" class="donut-legend-row ${s===v.categoryId?"is-selected":""}" data-filter-category="${k(v.categoryId)}">
+      transform="rotate(-90 ${e} ${a})"
+      class="donut-slice ${C?"is-selected":""}"
+      data-filter-category="${P(u.categoryId)}"
+      data-tooltip="${P(x)}"
+    ><title>${P(x)}</title></circle>`;return c+=M,$}),m=i.map(u=>`
+        <button type="button" class="donut-legend-row ${s===u.categoryId?"is-selected":""}" data-filter-category="${P(u.categoryId)}">
           <span class="legend-left">
-            <i class="dot" style="background:${k(v.color)}"></i>
-            <span class="legend-name">${k(v.name)}</span>
+            <i class="dot" style="background:${P(u.color)}"></i>
+            <span class="legend-name">${P(u.name)}</span>
           </span>
           <span class="legend-right tabular">
-            <strong>${k(b(v.spentCents,t))}</strong>
-            <small>${v.sharePct.toFixed(1)}%</small>
+            <strong>${P(b(u.spentCents,t))}</strong>
+            <small>${u.sharePct.toFixed(1)}%</small>
           </span>
         </button>
       `).join("");return`
     <div class="donut-layout">
       <div class="donut-svg-box">
-        <svg viewBox="0 0 ${a} ${a}" class="svg-donut" role="img" aria-label="Spending Breakdown Donut Chart">
-          <circle cx="${n}" cy="${e}" r="${r}" fill="none" class="donut-track" stroke-width="24" />
-          ${h.join("")}
-          <text x="${n}" y="${e-6}" text-anchor="middle" class="donut-center-label">Total Spent</text>
-          <text x="${n}" y="${e+16}" text-anchor="middle" class="donut-center-value">${k(b(i,t,{compact:i>=1e7}))}</text>
+        <svg viewBox="0 0 ${o} ${o}" class="svg-donut" role="img" aria-label="Spending Breakdown Donut Chart">
+          <circle cx="${e}" cy="${a}" r="${r}" fill="none" class="donut-track" stroke-width="24" />
+          ${p.join("")}
+          <text x="${e}" y="${a-6}" text-anchor="middle" class="donut-center-label">Total Spent</text>
+          <text x="${e}" y="${a+16}" text-anchor="middle" class="donut-center-value tabular">${P(n>=1e6?z(n,t):b(n,t))}</text>
         </svg>
       </div>
-      <div class="donut-legend">${f}</div>
+      <div class="donut-legend">${m}</div>
     </div>
-  `}function xt(o,t){if(o.length<2)return'<div class="chart-empty">Configure forecast assumptions to generate a 12-month trajectory.</div>';let s=660,i=260,a={top:22,right:24,bottom:36,left:72},n=s-a.left-a.right,e=i-a.top-a.bottom,r=o.flatMap(g=>[g.netWorthCents,g.investmentsCents,g.cashCents]),l=Math.min(0,...r),c=Math.max(1e4,...r),h=Math.max(1e4,c-l),f=c+h*.08,v=l<0?l-h*.08:0,m=f-v||1,w=g=>a.left+g/(o.length-1)*n,y=g=>a.top+e-(g-v)/m*e,p=[];for(let g=0;g<=4;g++){let S=v+m*g/4,P=y(S);p.push(`<line x1="${a.left}" y1="${P.toFixed(1)}" x2="${s-a.right}" y2="${P.toFixed(1)}" class="svg-grid" />`,`<text x="${a.left-8}" y="${(P+4).toFixed(1)}" text-anchor="end" class="svg-axis-label">${k(b(S,t,{compact:!0}))}</text>`)}let C=o.map((g,S)=>`${w(S).toFixed(1)},${y(g.netWorthCents).toFixed(1)}`),T=o.map((g,S)=>`${w(S).toFixed(1)},${y(g.investmentsCents).toFixed(1)}`),$=`M ${w(0).toFixed(1)},${(a.top+e).toFixed(1)} L ${C.join(" L ")} L ${w(o.length-1).toFixed(1)},${(a.top+e).toFixed(1)} Z`,F=o.map((g,S)=>o.length>9&&S%2!==0&&S!==o.length-1?"":`<text x="${w(S).toFixed(1)}" y="${i-10}" text-anchor="middle" class="svg-axis-label">${k(g.label)}</text>`).join(""),M=o.map((g,S)=>{let P=`${g.month} \u2022 Net Worth: ${b(g.netWorthCents,t)} \u2022 Investments: ${b(g.investmentsCents,t)} \u2022 Cash: ${b(g.cashCents,t)}`;return`<circle cx="${w(S).toFixed(1)}" cy="${y(g.netWorthCents).toFixed(1)}" r="4" class="forecast-dot" data-tooltip="${k(P)}"><title>${k(P)}</title></circle>`}).join("");return`
+  `}function Ft(i,t){if(i.length<2)return'<div class="chart-empty">Configure forecast assumptions to generate a 12-month trajectory.</div>';let s=i.flatMap(v=>[v.netWorthCents,v.investmentsCents,v.cashCents]);if(!s.some(v=>v!==0))return'<div class="chart-empty">Enter your current cash, investments, or monthly income to project your 12-month net worth.</div>';let o=660,e=262,a={top:22,right:24,bottom:36,left:64},r=o-a.left-a.right,l=e-a.top-a.bottom,c=Math.min(0,...s),p=Math.max(1e4,...s),m=nt(c,p,4),u=m.max-m.min||1,g=v=>a.left+v/(i.length-1)*r,M=v=>a.top+l-(v-m.min)/u*l,C=[];for(let v of m.ticks){let k=M(v);C.push(`<line x1="${a.left}" y1="${k.toFixed(1)}" x2="${o-a.right}" y2="${k.toFixed(1)}" class="${v===0?"svg-axis-base":"svg-grid"}" />`,`<text x="${a.left-8}" y="${(k+4).toFixed(1)}" text-anchor="end" class="svg-axis-label tabular">${P(z(v,t))}</text>`)}let x=i.map((v,k)=>`${g(k).toFixed(1)},${M(v.netWorthCents).toFixed(1)}`),$=i.map((v,k)=>`${g(k).toFixed(1)},${M(v.investmentsCents).toFixed(1)}`),f=M(0).toFixed(1),w=`M ${g(0).toFixed(1)},${f} L ${x.join(" L ")} L ${g(i.length-1).toFixed(1)},${f} Z`,T=i.map((v,k)=>i.length>9&&k%2!==0&&k!==i.length-1?"":`<text x="${g(k).toFixed(1)}" y="${e-10}" text-anchor="middle" class="svg-axis-label">${P(v.label)}</text>`).join(""),S=i.map((v,k)=>{let D=`${v.month} \xB7 Net Worth: ${b(v.netWorthCents,t)} \xB7 Investments: ${b(v.investmentsCents,t)} \xB7 Cash: ${b(v.cashCents,t)}`;return`<circle cx="${g(k).toFixed(1)}" cy="${M(v.netWorthCents).toFixed(1)}" r="4" class="forecast-dot" data-tooltip="${P(D)}"><title>${P(D)}</title></circle>`}).join("");return`
     <div class="svg-chart-wrap">
-      <svg viewBox="0 0 ${s} ${i}" class="svg-chart" role="img" aria-label="12-Month Net Worth Forecast">
+      <svg viewBox="0 0 ${o} ${e}" class="svg-chart" role="img" aria-label="12-Month Net Worth Forecast">
         <defs>
           <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="var(--accent-emerald)" stop-opacity="0.34" />
+            <stop offset="0%" stop-color="var(--accent-emerald)" stop-opacity="0.32" />
             <stop offset="100%" stop-color="var(--accent-emerald)" stop-opacity="0.02" />
           </linearGradient>
         </defs>
-        ${p.join("")}
-        <path d="${$}" fill="url(#nwGrad)" />
-        <polyline points="${T.join(" ")}" fill="none" class="forecast-inv-line" />
-        <polyline points="${C.join(" ")}" fill="none" class="forecast-nw-line" />
-        ${M}
-        ${F}
+        ${C.join("")}
+        <path d="${w}" fill="url(#nwGrad)" />
+        <polyline points="${$.join(" ")}" fill="none" class="forecast-inv-line" />
+        <polyline points="${x.join(" ")}" fill="none" class="forecast-nw-line" />
+        ${S}
+        ${T}
       </svg>
       <div class="chart-legend">
         <span><i class="dot" style="background:var(--accent-emerald)"></i>Projected Net Worth</span>
         <span><i class="dot" style="background:var(--accent-violet)"></i>Investment Portfolio</span>
       </div>
     </div>
-  `}function $t(o,t){let s=Math.max(o.snowball.schedule.length-1,o.avalanche.schedule.length-1);if(s<=0)return'<div class="chart-empty">Add a debt account to simulate Snowball vs Avalanche payoff trajectories.</div>';let i=640,a=240,n={top:20,right:24,bottom:36,left:72},e=i-n.left-n.right,r=a-n.top-n.bottom,l=Math.max(1e4,o.snowball.initialDebtCents,o.avalanche.initialDebtCents),c=p=>n.left+p/s*e,h=p=>n.top+r-Math.max(0,p)/l*r,f=[];for(let p=0;p<=4;p++){let C=l*p/4,T=h(C);f.push(`<line x1="${n.left}" y1="${T.toFixed(1)}" x2="${i-n.right}" y2="${T.toFixed(1)}" class="svg-grid" />`,`<text x="${n.left-8}" y="${(T+4).toFixed(1)}" text-anchor="end" class="svg-axis-label">${k(b(C,t,{compact:!0}))}</text>`)}let v=o.snowball.schedule.map(p=>`${c(p.monthIndex).toFixed(1)},${h(p.totalRemainingCents).toFixed(1)}`),m=o.avalanche.schedule.map(p=>`${c(p.monthIndex).toFixed(1)},${h(p.totalRemainingCents).toFixed(1)}`),w=[],y=Math.max(1,Math.ceil(s/6));for(let p=0;p<=s;p+=y)w.push(`<text x="${c(p).toFixed(1)}" y="${a-10}" text-anchor="middle" class="svg-axis-label">Mo ${p}</text>`);return`
+  `}function Dt(i,t){let s=Math.max(i.snowball.schedule.length-1,i.avalanche.schedule.length-1);if(s<=0)return'<div class="chart-empty">Add a debt account to simulate Snowball vs Avalanche payoff trajectories.</div>';let n=660,o=272,e={top:28,right:28,bottom:42,left:64},a=n-e.left-e.right,r=o-e.top-e.bottom,l=Math.max(1e4,i.snowball.initialDebtCents,i.avalanche.initialDebtCents),c=nt(0,l,4),p=c.max-c.min||1,m=y=>e.left+y/s*a,u=y=>e.top+r-(Math.max(0,y)-c.min)/p*r,g=[];for(let y of c.ticks){let B=u(y);g.push(`<line x1="${e.left}" y1="${B.toFixed(1)}" x2="${n-e.right}" y2="${B.toFixed(1)}" class="${y===0?"svg-axis-base":"svg-grid"}" />`,`<text x="${e.left-8}" y="${(B+4).toFixed(1)}" text-anchor="end" class="svg-axis-label tabular">${P(z(y,t))}</text>`)}let M=(y,B)=>B<y.length?y[B].totalRemainingCents:0,C=[],x=[],$=0,f=0;for(let y=0;y<=s;y++){let B=M(i.snowball.schedule,y),O=M(i.avalanche.schedule,y);C.push(`${m(y).toFixed(1)},${u(B).toFixed(1)}`),x.unshift(`${m(y).toFixed(1)},${u(O).toFixed(1)}`);let N=B-O;N>$&&($=N,f=y)}let w=$>0?`<polygon points="${[...C,...x].join(" ")}" class="debt-gap-fill" />`:"",T=i.snowball.schedule.map(y=>`${m(y.monthIndex).toFixed(1)},${u(y.totalRemainingCents).toFixed(1)}`),S=i.avalanche.schedule.map(y=>`${m(y.monthIndex).toFixed(1)},${u(y.totalRemainingCents).toFixed(1)}`),v=Math.max(1,Math.ceil(s/7)),k=[];for(let y=0;y<=s;y++){let B=y===0||y===i.avalanche.monthsToPayoff||y===i.snowball.monthsToPayoff||y===f;if(y%v!==0&&!B)continue;let O=M(i.snowball.schedule,y),N=M(i.avalanche.schedule,y),G=O-N,L=`Month ${y} \xB7 Avalanche: ${b(N,t)} \xB7 Snowball: ${b(O,t)}${G>0?` \xB7 Avalanche ahead by ${b(G,t)}`:""}`;y<i.snowball.schedule.length&&k.push(`<circle cx="${m(y).toFixed(1)}" cy="${u(O).toFixed(1)}" r="4.2" class="debt-snowball-dot" data-tooltip="${P(L)}"><title>${P(L)}</title></circle>`),y<i.avalanche.schedule.length&&k.push(`<circle cx="${m(y).toFixed(1)}" cy="${u(N).toFixed(1)}" r="3.8" class="debt-avalanche-dot" data-tooltip="${P(L)}"><title>${P(L)}</title></circle>`)}let D="";if(i.interestSavedWithAvalancheCents>0&&f>0){let y=m(f),B=u(M(i.snowball.schedule,f)),O=u(M(i.avalanche.schedule,f)),N=m(i.avalanche.monthsToPayoff),G=m(i.snowball.monthsToPayoff),L=u(0);if(D+=`
+      <line x1="${y.toFixed(1)}" y1="${B.toFixed(1)}" x2="${y.toFixed(1)}" y2="${O.toFixed(1)}" class="debt-gap-guide" />
+    `,i.monthsSavedWithAvalanche>0){let it=Math.max(e.left+68,Math.min(n-e.right-68,N));D+=`
+        <line x1="${N.toFixed(1)}" y1="${(L-26).toFixed(1)}" x2="${N.toFixed(1)}" y2="${L.toFixed(1)}" class="debt-payoff-stem" />
+        <rect x="${(it-64).toFixed(1)}" y="${(L-46).toFixed(1)}" width="128" height="20" rx="6" class="debt-callout-pill" />
+        <text x="${it.toFixed(1)}" y="${(L-32.5).toFixed(1)}" text-anchor="middle" class="debt-callout-text">Avalanche done Mo ${i.avalanche.monthsToPayoff}</text>
+      `,G-N>10&&(D+=`
+          <circle cx="${G.toFixed(1)}" cy="${L.toFixed(1)}" r="5" class="debt-snowball-dot" />
+        `)}}let _=[],W=Math.max(1,Math.ceil(s/6));for(let y=0;y<=s;y+=W)_.push(`<text x="${m(y).toFixed(1)}" y="${o-12}" text-anchor="middle" class="svg-axis-label">Mo ${y}</text>`);return s%W!==0&&s-Math.floor(s/W)*W>=W*.5&&_.push(`<text x="${m(s).toFixed(1)}" y="${o-12}" text-anchor="middle" class="svg-axis-label">Mo ${s}</text>`),`
     <div class="svg-chart-wrap">
-      <svg viewBox="0 0 ${i} ${a}" class="svg-chart" role="img" aria-label="Debt Snowball vs Avalanche Comparison">
-        ${f.join("")}
-        <polyline points="${v.join(" ")}" fill="none" class="debt-snowball-line" />
-        <polyline points="${m.join(" ")}" fill="none" class="debt-avalanche-line" />
-        ${w.join("")}
+      <svg viewBox="0 0 ${n} ${o}" class="svg-chart" role="img" aria-label="Debt Snowball vs Avalanche Comparison">
+        ${g.join("")}
+        ${w}
+        <polyline points="${T.join(" ")}" fill="none" class="debt-snowball-line" />
+        <polyline points="${S.join(" ")}" fill="none" class="debt-avalanche-line" />
+        ${D}
+        ${k.join("")}
+        ${_.join("")}
       </svg>
       <div class="chart-legend">
-        <span><i class="dot" style="background:var(--accent-amber)"></i>Snowball (Smallest Balance First)</span>
-        <span><i class="dot" style="background:var(--accent-emerald)"></i>Avalanche (Highest APR First)</span>
+        <span><i class="legend-swatch swatch-avalanche"></i>Avalanche (Highest APR First \u2014 Solid Emerald)</span>
+        <span><i class="legend-swatch swatch-snowball"></i>Snowball (Smallest Balance First \u2014 Dashed Amber)</span>
       </div>
     </div>
-  `}function d(o){return o.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function Y(o,t,s="text/plain;charset=utf-8"){let i=new Blob([t],{type:s}),a=URL.createObjectURL(i),n=document.createElement("a");n.href=a,n.download=o,document.body.appendChild(n),n.click(),n.remove(),URL.revokeObjectURL(a)}var O=class{root;tooltipEl;state;activeTab="overview";filters={search:"",category:"",type:"all",monthScope:"active",tag:""};csvWizard=null;txModal={open:!1,editingId:null};toast=null;toastTimer=null;toastSeq=0;constructor(t){this.root=t,this.state=bt(),this.applyTheme(),this.tooltipEl=document.createElement("div"),this.tooltipEl.className="floating-tooltip",document.body.appendChild(this.tooltipEl),this.bindGlobalEvents(),this.render()}applyTheme(){document.documentElement.dataset.theme=this.state.settings.theme}persist(){ft(this.state)}cloneState(){return JSON.parse(JSON.stringify(this.state))}showToast(t,s="ok",i){this.toastTimer!==null&&window.clearTimeout(this.toastTimer);let a=++this.toastSeq;this.toast={id:a,message:t,tone:s,undoSnapshot:i},this.render(),this.toastTimer=window.setTimeout(()=>{this.toast?.id===a&&(this.toast=null,this.toastTimer=null,this.render())},i?6500:4e3)}openTxModal(t=null){this.txModal={open:!0,editingId:t},this.render(),window.setTimeout(()=>{this.root.querySelector("#modal-tx-desc")?.focus()},0)}closeTxModal(){this.txModal.open&&(this.txModal={open:!1,editingId:null},this.render())}bindGlobalEvents(){window.addEventListener("keydown",t=>{if(t.key==="Escape"&&this.txModal.open){t.preventDefault(),this.closeTxModal();return}let s=(document.activeElement?.tagName||"").toLowerCase();s==="input"||s==="textarea"||s==="select"||document.activeElement?.isContentEditable||t.ctrlKey||t.metaKey||t.altKey||(t.key==="n"||t.key==="N"?(t.preventDefault(),this.openTxModal(null)):t.key==="/"&&(t.preventDefault(),this.activeTab="transactions",this.render(),this.root.querySelector('[data-bind="filter-search"]')?.focus()))}),this.root.addEventListener("mousemove",t=>{let i=t.target?.closest("[data-tooltip]");i?.dataset.tooltip?(this.tooltipEl.textContent=i.dataset.tooltip,this.tooltipEl.style.left=`${Math.min(window.innerWidth-330,t.clientX)}px`,this.tooltipEl.style.top=`${Math.max(48,t.clientY)}px`,this.tooltipEl.classList.add("is-visible")):this.tooltipEl.classList.remove("is-visible")}),this.root.addEventListener("mouseleave",()=>{this.tooltipEl.classList.remove("is-visible")}),this.root.addEventListener("click",t=>{let s=t.target;if(!s)return;if(s.classList.contains("modal-backdrop")){this.closeTxModal();return}let i=s.closest("[data-tab]");if(i){this.activeTab=i.dataset.tab,this.render();return}let a=s.closest("[data-filter-category]");if(a){let e=a.dataset.filterCategory||"";this.filters.category=this.filters.category===e?"":e,this.activeTab="transactions",this.render();return}let n=s.closest("[data-action]");n&&this.handleAction(n.dataset.action,n)}),this.root.addEventListener("submit",t=>{let s=t.target;s?.dataset.form&&(t.preventDefault(),this.handleFormSubmit(s.dataset.form,s))}),this.root.addEventListener("input",t=>{let s=t.target;if(!s?.dataset.bind)return;new Set(["filter-search","filter-tag","extra-debt-slider","forecast-savings-rate","forecast-return-rate","forecast-invest-alloc"]).has(s.dataset.bind)&&this.handleInputChange(s.dataset.bind,s,!0)}),this.root.addEventListener("change",t=>{let s=t.target;if(s){if(s.dataset.bind){this.handleInputChange(s.dataset.bind,s,!1);return}s.dataset.file==="csv"&&s instanceof HTMLInputElement&&s.files?.[0]&&this.handleCsvFileUpload(s.files[0]),s.dataset.file==="backup"&&s instanceof HTMLInputElement&&s.files?.[0]&&this.handleBackupFileUpload(s.files[0])}})}renderWithFocusPreservation(t,s){if(this.render(),!t)return;let i=this.root.querySelector(`[data-bind="${t}"]`);i&&(i.focus(),typeof s=="number"&&i.type!=="range"&&i.setSelectionRange(s,s))}async handleAction(t,s){let i=s.dataset.id||"";switch(t){case"toggle-theme":this.state.settings.theme=this.state.settings.theme==="dark"?"light":"dark",this.applyTheme(),this.persist(),this.render();break;case"undo-toast":this.toast?.undoSnapshot&&(this.state=this.toast.undoSnapshot,this.applyTheme(),this.persist(),this.toast=null,this.showToast("Restored deleted item."));break;case"dismiss-toast":this.toast=null,this.render();break;case"open-tx-modal":this.openTxModal(null);break;case"edit-tx":this.openTxModal(i);break;case"close-tx-modal":this.closeTxModal();break;case"prev-month":this.state.settings.activeMonth=E(this.state.settings.activeMonth,-1),this.persist(),this.render();break;case"next-month":this.state.settings.activeMonth=E(this.state.settings.activeMonth,1),this.persist(),this.render();break;case"load-demo":{let a=this.state.settings.theme,n=this.state.settings.currency;this.state=gt(this.state.settings.activeMonth),this.state.settings.theme=a,this.state.settings.currency=n,this.persist(),this.showToast("Loaded realistic 6-month demo workspace.");break}case"reset-blank":{let a=this.cloneState(),n=this.state.settings.theme,e=this.state.settings.currency;this.state=B(this.state.settings.activeMonth),this.state.settings.theme=n,this.state.settings.currency=e,this.persist(),this.showToast("Workspace reset to blank slate.","ok",a);break}case"delete-tx":{let a=this.state.transactions.find(e=>e.id===i);if(!a)return;let n=this.cloneState();this.state.transactions=this.state.transactions.filter(e=>e.id!==i),this.persist(),this.showToast(`Deleted "${a.description}".`,"ok",n);break}case"delete-envelope":{let a=this.state.envelopes.find(e=>e.id===i);if(!a)return;let n=this.cloneState();this.state.envelopes=this.state.envelopes.filter(e=>e.id!==i),this.persist(),this.showToast(`Removed envelope "${a.name}".`,"ok",n);break}case"toggle-rollover":this.state.envelopes=this.state.envelopes.map(a=>a.id===i?{...a,rollover:!a.rollover}:a),this.persist(),this.render();break;case"post-recurring":{let a=mt(this.state.recurringTemplates,this.state.settings.activeMonth);if(a.createdTransactions.length===0){this.showToast("All active recurring items are already posted for this month.");return}this.state.transactions=[...a.createdTransactions,...this.state.transactions],this.state.recurringTemplates=a.updatedTemplates,this.persist(),this.showToast(`Posted ${a.createdTransactions.length} recurring transaction(s).`);break}case"delete-recurring":{let a=this.state.recurringTemplates.find(e=>e.id===i);if(!a)return;let n=this.cloneState();this.state.recurringTemplates=this.state.recurringTemplates.filter(e=>e.id!==i),this.persist(),this.showToast(`Removed recurring template "${a.name}".`,"ok",n);break}case"delete-debt":{let a=this.state.debts.find(e=>e.id===i);if(!a)return;let n=this.cloneState();this.state.debts=this.state.debts.filter(e=>e.id!==i),this.persist(),this.showToast(`Removed debt "${a.name}".`,"ok",n);break}case"delete-goal":{let a=this.state.goals.find(e=>e.id===i);if(!a)return;let n=this.cloneState();this.state.goals=this.state.goals.filter(e=>e.id!==i),this.persist(),this.showToast(`Removed goal "${a.name}".`,"ok",n);break}case"clear-filters":this.filters={search:"",category:"",type:"all",monthScope:"active",tag:""},this.render();break;case"export-csv":{let a=lt(this.state.transactions,this.state.envelopes);Y(`ledgermatrix-transactions-${this.state.settings.activeMonth}.csv`,a,"text/csv;charset=utf-8"),this.showToast("Exported transactions CSV.");break}case"export-json":{let a=JSON.stringify(this.state,null,2);Y(`ledgermatrix-backup-${this.state.settings.activeMonth}.json`,a,"application/json"),this.showToast("Exported plain JSON workspace backup.");break}case"export-encrypted":{let a=this.root.querySelector("#backup-passphrase"),n=a?.value.trim()||"";if(n.length<4){this.showToast("Enter a passphrase (at least 4 characters) to encrypt.","err");return}try{let e=await dt(this.state,n);Y(`ledgermatrix-encrypted-${this.state.settings.activeMonth}.json`,e,"application/json"),a&&(a.value=""),this.showToast("Exported AES-256-GCM encrypted workspace backup.")}catch(e){this.showToast(e.message,"err")}break}case"confirm-csv-import":{if(!this.csvWizard)return;let a=this.state.envelopes[0]?.id||"groceries",n=rt(this.csvWizard.rows,this.csvWizard.mapping,this.state.envelopes,{hasHeader:this.csvWizard.hasHeader,fallbackCategoryId:a});this.state.transactions=[...n.transactions,...this.state.transactions],this.csvWizard=null,this.persist(),this.showToast(`Imported ${n.transactions.length} transactions (${n.skippedRows} skipped).`);break}case"cancel-csv-import":this.csvWizard=null,this.render();break}}handleInputChange(t,s,i){let a=s.value,n=s instanceof HTMLInputElement&&s.type!=="range"?s.selectionStart:null;switch(t){case"currency-select":this.state.settings.currency=a,this.persist(),this.render();return;case"filter-search":this.filters.search=a,this.renderWithFocusPreservation(i?t:void 0,n);return;case"filter-category":this.filters.category=a,this.render();return;case"filter-type":this.filters.type=a,this.render();return;case"filter-scope":this.filters.monthScope=a,this.render();return;case"filter-tag":this.filters.tag=a,this.renderWithFocusPreservation(i?t:void 0,n);return;case"envelope-budget":{let e=s.dataset.id;if(!e)return;let r=Math.max(0,A(a)),l=this.state.settings.activeMonth;this.state.envelopes=this.state.envelopes.map(c=>c.id!==e?c:{...c,monthlyBudgetCents:r,monthlyOverrides:{...c.monthlyOverrides??{},[l]:r}}),this.persist(),this.render();return}case"extra-debt-slider":this.state.settings.extraDebtPaymentCents=Math.max(0,Math.round(Number(a)*100)),this.persist(),this.renderWithFocusPreservation(i?t:void 0,null);return;case"forecast-savings-rate":this.state.forecast.savingsRatePct=Number(a),this.persist(),this.renderWithFocusPreservation(i?t:void 0,null);return;case"forecast-return-rate":this.state.forecast.annualReturnPct=Number(a),this.persist(),this.renderWithFocusPreservation(i?t:void 0,null);return;case"forecast-invest-alloc":this.state.forecast.investmentAllocationPct=Number(a),this.persist(),this.renderWithFocusPreservation(i?t:void 0,null);return;case"forecast-cash":this.state.forecast.liquidCashCents=Math.max(0,A(a)),this.persist(),this.render();return;case"forecast-invest":this.state.forecast.investmentBalanceCents=Math.max(0,A(a)),this.persist(),this.render();return;case"forecast-runway-target":this.state.forecast.targetRunwayMonths=Math.max(1,Number(a)||6),this.persist(),this.render();return;case"csv-map-date":case"csv-map-desc":case"csv-map-amount":case"csv-map-debit":case"csv-map-credit":case"csv-map-category":case"csv-map-type":if(this.csvWizard){let e=Number(a);t==="csv-map-date"&&(this.csvWizard.mapping.dateCol=e),t==="csv-map-desc"&&(this.csvWizard.mapping.descriptionCol=e),t==="csv-map-amount"&&(this.csvWizard.mapping.amountCol=e),t==="csv-map-debit"&&(this.csvWizard.mapping.debitCol=e),t==="csv-map-credit"&&(this.csvWizard.mapping.creditCol=e),t==="csv-map-category"&&(this.csvWizard.mapping.categoryCol=e),t==="csv-map-type"&&(this.csvWizard.mapping.typeCol=e),this.render()}return}}async handleFormSubmit(t,s){let i=new FormData(s),a=n=>String(i.get(n)||"").trim();if(t==="add-tx"||t==="modal-tx"){let n=Math.abs(A(a("amount")));if(n<=0){this.showToast("Amount must be greater than zero.","err");return}let e=a("type")==="income"?"income":"expense",r=a("editingId"),l={id:r||`tx_${Date.now()}_${Math.random().toString(36).slice(2,6)}`,date:a("date")||`${this.state.settings.activeMonth}-15`,description:a("description")||"Untitled Transaction",amountCents:n,type:e,categoryId:e==="income"?"income":a("categoryId")||this.state.envelopes[0]?.id||"groceries",tags:a("tags").split(",").map(c=>c.trim()).filter(Boolean),notes:a("notes")||void 0};r?this.state.transactions=this.state.transactions.map(c=>c.id===r?l:c):this.state.transactions=[l,...this.state.transactions],this.txModal={open:!1,editingId:null},this.persist(),s.reset(),this.showToast(r?"Transaction updated.":"Transaction added.");return}if(t==="add-envelope"){let n=a("name");if(!n)return;let e={id:`env_${Date.now()}_${Math.random().toString(36).slice(2,5)}`,name:n,color:a("color")||"#10b981",monthlyBudgetCents:Math.max(0,A(a("budget"))),rollover:i.get("rollover")==="on",essential:i.get("essential")==="on"};this.state.envelopes=[...this.state.envelopes,e],this.persist(),s.reset(),this.showToast(`Created envelope "${n}".`);return}if(t==="add-recurring"){let n=a("name"),e=Math.abs(A(a("amount")));if(!n||e<=0)return;let r=a("type")==="income"?"income":"expense",l={id:`rec_${Date.now()}`,name:n,amountCents:e,type:r,categoryId:r==="income"?"income":a("categoryId")||this.state.envelopes[0]?.id||"housing",dayOfMonth:Math.max(1,Math.min(28,Number(a("day"))||1)),tags:a("tags").split(",").map(c=>c.trim()).filter(Boolean),active:!0,postedMonths:[]};this.state.recurringTemplates=[...this.state.recurringTemplates,l],this.persist(),s.reset(),this.showToast(`Added recurring template "${n}".`);return}if(t==="add-debt"){let n=a("name"),e=Math.abs(A(a("balance"))),r=Math.abs(A(a("minPayment"))),l=Math.max(0,Number.parseFloat(a("apr"))||0);if(!n||e<=0)return;let c={id:`debt_${Date.now()}`,name:n,balanceCents:e,apr:l,minPaymentCents:r};this.state.debts=[...this.state.debts,c],this.persist(),s.reset(),this.showToast(`Added debt account "${n}".`);return}if(t==="add-goal"){let n=a("name"),e=Math.abs(A(a("target")));if(!n||e<=0)return;let r={id:`goal_${Date.now()}`,name:n,targetCents:e,currentCents:Math.max(0,A(a("current"))),monthlyContributionCents:Math.max(0,A(a("monthly"))),color:a("color")||"#22d3ee"};this.state.goals=[...this.state.goals,r],this.persist(),s.reset(),this.showToast(`Added savings goal "${n}".`)}}async handleCsvFileUpload(t){let s=await t.text(),i=it(s);if(i.length===0){this.showToast("CSV file appears empty.","err");return}let a=ot(i[0]||[]);this.csvWizard={rows:i,hasHeader:!0,mapping:a,fileName:t.name},this.render()}async handleBackupFileUpload(t){let s=await t.text();try{let i;if(pt(s)){let n=this.root.querySelector("#restore-passphrase")?.value.trim()||"";if(!n){this.showToast("This backup is encrypted. Enter its passphrase first, then re-select the file.","err");return}i=await ut(s,n)}else i=J(s);this.state=i,this.applyTheme(),this.persist(),this.showToast("Workspace restored from backup.")}catch(i){this.showToast(i.message,"err")}}render(){let t=this.state.settings.currency,s=this.state.settings.theme,i=this.state.settings.activeMonth,a=X(i,this.state.envelopes,this.state.transactions),n=[{id:"overview",label:"Overview"},{id:"budget",label:"Budget Envelopes"},{id:"transactions",label:`Transactions (${this.state.transactions.length})`},{id:"debt",label:"Debt Simulator"},{id:"forecast",label:"Forecast & Goals"},{id:"data",label:"Import & Backup"}],e="";this.activeTab==="overview"?e=this.renderOverviewTab(a):this.activeTab==="budget"?e=this.renderBudgetTab(a):this.activeTab==="transactions"?e=this.renderTransactionsTab():this.activeTab==="debt"?e=this.renderDebtTab():this.activeTab==="forecast"?e=this.renderForecastTab(a):this.activeTab==="data"&&(e=this.renderDataTab()),this.root.innerHTML=`
+  `}function d(i){return i.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}function ot(i,t,s="text/plain;charset=utf-8"){let n=new Blob([t],{type:s}),o=URL.createObjectURL(n),e=document.createElement("a");e.href=o,e.download=i,document.body.appendChild(e),e.click(),e.remove(),URL.revokeObjectURL(o)}var Gt=3200,K=class{root;tooltipEl;toastEl;state;activeTab="overview";filters={search:"",category:"",type:"all",monthScope:"active",tag:""};csvWizard=null;txModal={open:!1,editingId:null};toast=null;toastTimer=null;toastSeq=0;constructor(t){this.root=t,this.state=Et(),this.applyTheme(),this.tooltipEl=document.createElement("div"),this.tooltipEl.className="floating-tooltip",document.body.appendChild(this.tooltipEl),this.toastEl=document.createElement("div"),this.toastEl.className="toast-container",this.toastEl.setAttribute("role","status"),this.toastEl.setAttribute("aria-live","polite"),document.body.appendChild(this.toastEl),this.bindGlobalEvents(),this.render()}applyTheme(){document.documentElement.dataset.theme=this.state.settings.theme}persist(){Pt(this.state)}cloneState(){return JSON.parse(JSON.stringify(this.state))}clearToastTimer(){this.toastTimer!==null&&(window.clearTimeout(this.toastTimer),this.toastTimer=null)}dismissToast(){this.clearToastTimer(),this.toast=null,this.renderToast()}showToast(t,s="ok",n){this.clearToastTimer();let o=++this.toastSeq;this.toast={id:o,message:t,tone:s,undoSnapshot:n},this.render(),this.renderToast(),this.toastTimer=window.setTimeout(()=>{this.toast?.id===o&&(this.toast=null,this.toastTimer=null,this.renderToast())},Gt)}openTxModal(t=null,s="expense"){this.txModal={open:!0,editingId:t,defaultType:s},this.render(),window.setTimeout(()=>{this.root.querySelector("#modal-tx-desc")?.focus()},0)}closeTxModal(){this.txModal.open&&(this.txModal={open:!1,editingId:null},this.render())}bindGlobalEvents(){window.addEventListener("keydown",t=>{if(t.key==="Escape"&&this.txModal.open){t.preventDefault(),this.closeTxModal();return}let s=(document.activeElement?.tagName||"").toLowerCase();s==="input"||s==="textarea"||s==="select"||document.activeElement?.isContentEditable||t.ctrlKey||t.metaKey||t.altKey||(t.key==="n"||t.key==="N"?(t.preventDefault(),this.openTxModal(null)):t.key==="/"&&(t.preventDefault(),this.activeTab="transactions",this.render(),this.root.querySelector('[data-bind="filter-search"]')?.focus()))}),this.root.addEventListener("mousemove",t=>{let n=t.target?.closest("[data-tooltip]");n?.dataset.tooltip?(this.tooltipEl.textContent=n.dataset.tooltip,this.tooltipEl.style.left=`${Math.min(window.innerWidth-330,t.clientX)}px`,this.tooltipEl.style.top=`${Math.max(48,t.clientY)}px`,this.tooltipEl.classList.add("is-visible")):this.tooltipEl.classList.remove("is-visible")}),this.root.addEventListener("mouseleave",()=>{this.tooltipEl.classList.remove("is-visible")}),this.toastEl.addEventListener("click",t=>{let n=t.target?.closest("[data-action]");n&&this.handleAction(n.dataset.action,n)}),this.root.addEventListener("click",t=>{let s=t.target;if(!s)return;if(s.classList.contains("modal-backdrop")){this.closeTxModal();return}let n=s.closest("[data-tab]");if(n){this.activeTab=n.dataset.tab,this.render();return}let o=s.closest("[data-filter-category]");if(o){let a=o.dataset.filterCategory||"";this.filters.category=this.filters.category===a?"":a,this.activeTab="transactions",this.render();return}let e=s.closest("[data-action]");e&&this.handleAction(e.dataset.action,e)}),this.root.addEventListener("submit",t=>{let s=t.target;s?.dataset.form&&(t.preventDefault(),this.handleFormSubmit(s.dataset.form,s))}),this.root.addEventListener("input",t=>{let s=t.target;if(!s?.dataset.bind)return;new Set(["filter-search","filter-tag","extra-debt-slider","forecast-savings-rate","forecast-return-rate","forecast-invest-alloc"]).has(s.dataset.bind)&&this.handleInputChange(s.dataset.bind,s,!0)}),this.root.addEventListener("change",t=>{let s=t.target;if(s){if(s.dataset.bind){this.handleInputChange(s.dataset.bind,s,!1);return}s.dataset.file==="csv"&&s instanceof HTMLInputElement&&s.files?.[0]&&this.handleCsvFileUpload(s.files[0]),s.dataset.file==="backup"&&s instanceof HTMLInputElement&&s.files?.[0]&&this.handleBackupFileUpload(s.files[0])}})}renderWithFocusPreservation(t,s){if(this.render(),!t)return;let n=this.root.querySelector(`[data-bind="${t}"]`);n&&(n.focus(),typeof s=="number"&&n.type!=="range"&&n.setSelectionRange(s,s))}async handleAction(t,s){let n=s.dataset.id||"";switch(t){case"toggle-theme":this.state.settings.theme=this.state.settings.theme==="dark"?"light":"dark",this.applyTheme(),this.persist(),this.render();break;case"undo-toast":this.toast?.undoSnapshot&&(this.state=this.toast.undoSnapshot,this.applyTheme(),this.persist(),this.showToast("Restored deleted item."));break;case"dismiss-toast":this.dismissToast();break;case"open-tx-modal":this.openTxModal(null,"expense");break;case"open-tx-modal-income":this.openTxModal(null,"income");break;case"edit-tx":this.openTxModal(n);break;case"close-tx-modal":this.closeTxModal();break;case"prev-month":this.state.settings.activeMonth=I(this.state.settings.activeMonth,-1),this.persist(),this.render();break;case"next-month":this.state.settings.activeMonth=I(this.state.settings.activeMonth,1),this.persist(),this.render();break;case"load-demo":{let o=this.state.settings.theme,e=this.state.settings.currency;this.state=St(this.state.settings.activeMonth),this.state.settings.theme=o,this.state.settings.currency=e,this.persist(),this.showToast("Loaded 6-month sample budget.");break}case"reset-blank":{let o=this.cloneState(),e=this.state.settings.theme,a=this.state.settings.currency;this.state=U(this.state.settings.activeMonth),this.state.settings.theme=e,this.state.settings.currency=a,this.persist(),this.showToast("Workspace reset to blank slate.","ok",o);break}case"delete-tx":{let o=this.state.transactions.find(a=>a.id===n);if(!o)return;let e=this.cloneState();this.state.transactions=this.state.transactions.filter(a=>a.id!==n),this.persist(),this.showToast(`Deleted "${o.description}".`,"ok",e);break}case"delete-envelope":{let o=this.state.envelopes.find(a=>a.id===n);if(!o)return;let e=this.cloneState();this.state.envelopes=this.state.envelopes.filter(a=>a.id!==n),this.persist(),this.showToast(`Removed envelope "${o.name}".`,"ok",e);break}case"toggle-rollover":this.state.envelopes=this.state.envelopes.map(o=>o.id===n?{...o,rollover:!o.rollover}:o),this.persist(),this.render();break;case"post-recurring":{let o=wt(this.state.recurringTemplates,this.state.settings.activeMonth);if(o.createdTransactions.length===0){this.showToast("All active recurring items are already posted for this month.");return}this.state.transactions=[...o.createdTransactions,...this.state.transactions],this.state.recurringTemplates=o.updatedTemplates,this.persist(),this.showToast(`Posted ${o.createdTransactions.length} recurring transaction(s).`);break}case"delete-recurring":{let o=this.state.recurringTemplates.find(a=>a.id===n);if(!o)return;let e=this.cloneState();this.state.recurringTemplates=this.state.recurringTemplates.filter(a=>a.id!==n),this.persist(),this.showToast(`Removed recurring template "${o.name}".`,"ok",e);break}case"delete-debt":{let o=this.state.debts.find(a=>a.id===n);if(!o)return;let e=this.cloneState();this.state.debts=this.state.debts.filter(a=>a.id!==n),this.persist(),this.showToast(`Removed debt "${o.name}".`,"ok",e);break}case"delete-goal":{let o=this.state.goals.find(a=>a.id===n);if(!o)return;let e=this.cloneState();this.state.goals=this.state.goals.filter(a=>a.id!==n),this.persist(),this.showToast(`Removed goal "${o.name}".`,"ok",e);break}case"clear-filters":this.filters={search:"",category:"",type:"all",monthScope:"active",tag:""},this.render();break;case"export-csv":{let o=yt(this.state.transactions,this.state.envelopes);ot(`ledgermatrix-transactions-${this.state.settings.activeMonth}.csv`,o,"text/csv;charset=utf-8"),this.showToast("Exported transactions CSV.");break}case"export-json":{let o=JSON.stringify(this.state,null,2);ot(`ledgermatrix-backup-${this.state.settings.activeMonth}.json`,o,"application/json"),this.showToast("Exported plain JSON workspace backup.");break}case"export-encrypted":{let o=this.root.querySelector("#backup-passphrase"),e=o?.value.trim()||"";if(e.length<4){this.showToast("Enter a passphrase (at least 4 characters) to encrypt.","err");return}try{let a=await xt(this.state,e);ot(`ledgermatrix-encrypted-${this.state.settings.activeMonth}.json`,a,"application/json"),o&&(o.value=""),this.showToast("Exported AES-256-GCM encrypted workspace backup.")}catch(a){this.showToast(a.message,"err")}break}case"confirm-csv-import":{if(!this.csvWizard)return;let o=this.state.envelopes[0]?.id||"groceries",e=ft(this.csvWizard.rows,this.csvWizard.mapping,this.state.envelopes,{hasHeader:this.csvWizard.hasHeader,fallbackCategoryId:o});this.state.transactions=[...e.transactions,...this.state.transactions],this.csvWizard=null,this.persist(),this.showToast(`Imported ${e.transactions.length} transactions (${e.skippedRows} skipped).`);break}case"cancel-csv-import":this.csvWizard=null,this.render();break}}handleInputChange(t,s,n){let o=s.value,e=s instanceof HTMLInputElement&&s.type!=="range"?s.selectionStart:null;switch(t){case"currency-select":this.state.settings.currency=o,this.persist(),this.render();return;case"filter-search":this.filters.search=o,this.renderWithFocusPreservation(n?t:void 0,e);return;case"filter-category":this.filters.category=o,this.render();return;case"filter-type":this.filters.type=o,this.render();return;case"filter-scope":this.filters.monthScope=o,this.render();return;case"filter-tag":this.filters.tag=o,this.renderWithFocusPreservation(n?t:void 0,e);return;case"envelope-budget":{let a=s.dataset.id;if(!a)return;let r=Math.max(0,R(o)),l=this.state.settings.activeMonth;this.state.envelopes=this.state.envelopes.map(c=>c.id!==a?c:{...c,monthlyBudgetCents:r,monthlyOverrides:{...c.monthlyOverrides??{},[l]:r}}),this.persist(),this.render();return}case"extra-debt-slider":this.state.settings.extraDebtPaymentCents=Math.max(0,Math.round(Number(o)*100)),this.persist(),this.renderWithFocusPreservation(n?t:void 0,null);return;case"forecast-savings-rate":this.state.forecast.savingsRatePct=Number(o),this.persist(),this.renderWithFocusPreservation(n?t:void 0,null);return;case"forecast-return-rate":this.state.forecast.annualReturnPct=Number(o),this.persist(),this.renderWithFocusPreservation(n?t:void 0,null);return;case"forecast-invest-alloc":this.state.forecast.investmentAllocationPct=Number(o),this.persist(),this.renderWithFocusPreservation(n?t:void 0,null);return;case"forecast-cash":this.state.forecast.liquidCashCents=Math.max(0,R(o)),this.persist(),this.render();return;case"forecast-invest":this.state.forecast.investmentBalanceCents=Math.max(0,R(o)),this.persist(),this.render();return;case"forecast-runway-target":this.state.forecast.targetRunwayMonths=Math.max(1,Number(o)||6),this.persist(),this.render();return;case"csv-map-date":case"csv-map-desc":case"csv-map-amount":case"csv-map-debit":case"csv-map-credit":case"csv-map-category":case"csv-map-type":if(this.csvWizard){let a=Number(o);t==="csv-map-date"&&(this.csvWizard.mapping.dateCol=a),t==="csv-map-desc"&&(this.csvWizard.mapping.descriptionCol=a),t==="csv-map-amount"&&(this.csvWizard.mapping.amountCol=a),t==="csv-map-debit"&&(this.csvWizard.mapping.debitCol=a),t==="csv-map-credit"&&(this.csvWizard.mapping.creditCol=a),t==="csv-map-category"&&(this.csvWizard.mapping.categoryCol=a),t==="csv-map-type"&&(this.csvWizard.mapping.typeCol=a),this.render()}return}}async handleFormSubmit(t,s){let n=new FormData(s),o=e=>String(n.get(e)||"").trim();if(t==="add-tx"||t==="modal-tx"){let e=Math.abs(R(o("amount")));if(e<=0){this.showToast("Amount must be greater than zero.","err");return}let a=o("type")==="income"?"income":"expense",r=o("editingId"),l={id:r||`tx_${Date.now()}_${Math.random().toString(36).slice(2,6)}`,date:o("date")||`${this.state.settings.activeMonth}-15`,description:o("description")||"Untitled Transaction",amountCents:e,type:a,categoryId:a==="income"?"income":o("categoryId")||this.state.envelopes[0]?.id||"groceries",tags:o("tags").split(",").map(c=>c.trim()).filter(Boolean),notes:o("notes")||void 0};r?this.state.transactions=this.state.transactions.map(c=>c.id===r?l:c):this.state.transactions=[l,...this.state.transactions],this.txModal={open:!1,editingId:null},this.persist(),s.reset(),this.showToast(r?"Transaction updated.":"Transaction added.");return}if(t==="add-envelope"){let e=o("name");if(!e)return;let a={id:`env_${Date.now()}_${Math.random().toString(36).slice(2,5)}`,name:e,color:o("color")||"#10b981",monthlyBudgetCents:Math.max(0,R(o("budget"))),rollover:n.get("rollover")==="on",essential:n.get("essential")==="on"};this.state.envelopes=[...this.state.envelopes,a],this.persist(),s.reset(),this.showToast(`Created envelope "${e}".`);return}if(t==="add-recurring"){let e=o("name"),a=Math.abs(R(o("amount")));if(!e||a<=0)return;let r=o("type")==="income"?"income":"expense",l={id:`rec_${Date.now()}`,name:e,amountCents:a,type:r,categoryId:r==="income"?"income":o("categoryId")||this.state.envelopes[0]?.id||"housing",dayOfMonth:Math.max(1,Math.min(28,Number(o("day"))||1)),tags:o("tags").split(",").map(c=>c.trim()).filter(Boolean),active:!0,postedMonths:[]};this.state.recurringTemplates=[...this.state.recurringTemplates,l],this.persist(),s.reset(),this.showToast(`Added recurring template "${e}".`);return}if(t==="add-debt"){let e=o("name"),a=Math.abs(R(o("balance"))),r=Math.abs(R(o("minPayment"))),l=Math.max(0,Number.parseFloat(o("apr"))||0);if(!e||a<=0)return;let c={id:`debt_${Date.now()}`,name:e,balanceCents:a,apr:l,minPaymentCents:r};this.state.debts=[...this.state.debts,c],this.persist(),s.reset(),this.showToast(`Added debt account "${e}".`);return}if(t==="add-goal"){let e=o("name"),a=Math.abs(R(o("target")));if(!e||a<=0)return;let r={id:`goal_${Date.now()}`,name:e,targetCents:a,currentCents:Math.max(0,R(o("current"))),monthlyContributionCents:Math.max(0,R(o("monthly"))),color:o("color")||"#22d3ee"};this.state.goals=[...this.state.goals,r],this.persist(),s.reset(),this.showToast(`Added savings goal "${e}".`)}}async handleCsvFileUpload(t){let s=await t.text(),n=vt(s);if(n.length===0){this.showToast("CSV file appears empty.","err");return}let o=bt(n[0]||[]);this.csvWizard={rows:n,hasHeader:!0,mapping:o,fileName:t.name},this.render()}async handleBackupFileUpload(t){let s=await t.text();try{let n;if($t(s)){let e=this.root.querySelector("#restore-passphrase")?.value.trim()||"";if(!e){this.showToast("This backup is encrypted. Enter its passphrase first, then re-select the file.","err");return}n=await Mt(s,e)}else n=st(s);this.state=n,this.applyTheme(),this.persist(),this.showToast("Workspace restored from backup.")}catch(n){this.showToast(n.message,"err")}}render(){let t=this.state.settings.currency,s=this.state.settings.theme,n=this.state.settings.activeMonth,o=ct(n,this.state.envelopes,this.state.transactions),e=[{id:"overview",label:"Overview"},{id:"budget",label:"Budget Envelopes"},{id:"transactions",label:`Transactions (${this.state.transactions.length})`},{id:"debt",label:"Debt Simulator"},{id:"forecast",label:"Forecast & Goals"},{id:"data",label:"Import & Backup"}],a="";this.activeTab==="overview"?a=this.renderOverviewTab(o):this.activeTab==="budget"?a=this.renderBudgetTab(o):this.activeTab==="transactions"?a=this.renderTransactionsTab():this.activeTab==="debt"?a=this.renderDebtTab():this.activeTab==="forecast"?a=this.renderForecastTab(o):this.activeTab==="data"&&(a=this.renderDataTab()),this.root.innerHTML=`
       <header class="topbar">
         <div class="topbar-inner">
           <div class="brand">
@@ -97,11 +108,11 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           <div class="topbar-controls">
             <div class="month-switcher">
               <button type="button" class="btn btn-ghost btn-icon" data-action="prev-month" title="Previous Month" aria-label="Previous Month">&larr;</button>
-              <span class="month-label tabular">${d(D(i,!0))}</span>
+              <span class="month-label tabular">${d(F(n,!0))}</span>
               <button type="button" class="btn btn-ghost btn-icon" data-action="next-month" title="Next Month" aria-label="Next Month">&rarr;</button>
             </div>
             <select class="compact-select" data-bind="currency-select" aria-label="Currency">
-              ${K.map(r=>`<option value="${r.code}" ${r.code===t?"selected":""}>${d(r.label)}</option>`).join("")}
+              ${rt.map(r=>`<option value="${r.code}" ${r.code===t?"selected":""}>${d(r.label)}</option>`).join("")}
             </select>
             <button type="button" class="btn btn-sm" data-action="toggle-theme" title="Toggle Dark/Light Theme">
               ${s==="dark"?"&#9728; Light":"&#9790; Dark"}
@@ -112,31 +123,28 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           </div>
         </div>
         <nav class="nav-tabs" aria-label="Primary Navigation">
-          ${n.map(r=>`<button type="button" class="nav-tab ${this.activeTab===r.id?"is-active":""}" data-tab="${r.id}">${d(r.label)}</button>`).join("")}
+          ${e.map(r=>`<button type="button" class="nav-tab ${this.activeTab===r.id?"is-active":""}" data-tab="${r.id}">${d(r.label)}</button>`).join("")}
         </nav>
       </header>
 
       <main class="main-container">
-        ${e}
+        ${a}
       </main>
 
       ${this.txModal.open?this.renderTxModal():""}
-      ${this.renderToast()}
 
       <footer class="footer">
-        LedgerMatrix v1.0.0 &bull; Press <kbd>N</kbd> to add a transaction, <kbd>/</kbd> to search &bull; 100% Private In-Browser Storage (${d(t)})
+        LedgerMatrix &bull; Press <kbd>N</kbd> to add a transaction, <kbd>/</kbd> to search &bull; 100% Private In-Browser Storage (${d(t)})
       </footer>
-    `}renderToast(){return this.toast?`
-      <div class="toast-container" role="status" aria-live="polite">
-        <div class="toast ${this.toast.tone==="err"?"is-error":""}">
-          <span>${d(this.toast.message)}</span>
-          <div style="display:flex;gap:6px;align-items:center;">
-            ${this.toast.undoSnapshot?'<button type="button" class="btn btn-primary btn-sm" data-action="undo-toast">Undo</button>':""}
-            <button type="button" class="btn btn-ghost btn-sm" data-action="dismiss-toast" aria-label="Dismiss">&times;</button>
-          </div>
+    `}renderToast(){if(!this.toast){this.toastEl.innerHTML="";return}this.toastEl.innerHTML=`
+      <div class="toast ${this.toast.tone==="err"?"is-error":""}">
+        <span class="toast-message">${d(this.toast.message)}</span>
+        <div class="toast-actions">
+          ${this.toast.undoSnapshot?'<button type="button" class="btn btn-primary btn-sm" data-action="undo-toast">Undo</button>':""}
+          <button type="button" class="toast-close" data-action="dismiss-toast" aria-label="Dismiss notification">&times;</button>
         </div>
       </div>
-    `:""}renderTxModal(){let t=this.txModal.editingId&&this.state.transactions.find(i=>i.id===this.txModal.editingId)||null,s=t?.date||`${this.state.settings.activeMonth}-15`;return`
+    `}renderTxModal(){let t=this.txModal.editingId&&this.state.transactions.find(o=>o.id===this.txModal.editingId)||null,s=t?.date||`${this.state.settings.activeMonth}-15`,n=t?.type??this.txModal.defaultType??"expense";return`
       <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="${t?"Edit Transaction":"Quick-Add Transaction"}">
         <div class="modal-panel">
           <div class="modal-header">
@@ -155,13 +163,13 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
               </div>
               <div class="field">
                 <label>Amount</label>
-                <input name="amount" value="${t?d(R(t.amountCents)):""}" placeholder="45.50" required />
+                <input name="amount" value="${t?d(j(t.amountCents)):""}" placeholder="45.50" required />
               </div>
               <div class="field">
                 <label>Type</label>
                 <select name="type">
-                  <option value="expense" ${t?.type!=="income"?"selected":""}>Expense</option>
-                  <option value="income" ${t?.type==="income"?"selected":""}>Income</option>
+                  <option value="expense" ${n!=="income"?"selected":""}>Expense</option>
+                  <option value="income" ${n==="income"?"selected":""}>Income</option>
                 </select>
               </div>
               <div class="field">
@@ -171,7 +179,7 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
               <div class="field">
                 <label>Envelope Category</label>
                 <select name="categoryId">
-                  ${this.state.envelopes.map(i=>`<option value="${d(i.id)}" ${t?.categoryId===i.id?"selected":""}>${d(i.name)}</option>`).join("")}
+                  ${this.state.envelopes.map(o=>`<option value="${d(o.id)}" ${t?.categoryId===o.id?"selected":""}>${d(o.name)}</option>`).join("")}
                 </select>
               </div>
               <div class="field" style="grid-column:1 / -1;">
@@ -190,43 +198,44 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           </form>
         </div>
       </div>
-    `}renderOverviewTab(t){let s=this.state.settings.currency,i=this.state.settings.activeMonth,a=this.state.transactions.length===0,n=Z(this.state.transactions,i,6),e=tt(i,this.state.envelopes,this.state.transactions),r=I(this.state.debts.map(m=>m.balanceCents)),l=this.state.forecast.liquidCashCents+this.state.forecast.investmentBalanceCents-r,c=_(this.state.forecast.liquidCashCents,t.essentialSpendCents,this.state.forecast.targetRunwayMonths),h=t.readyToAssignCents<0?"text-rose":t.readyToAssignCents===0?"text-emerald":"text-cyan",f=t.envelopeSummaries.filter(m=>m.status==="overspent");return`
-      ${a?`
+    `}renderOverviewTab(t){let s=this.state.settings.currency,n=this.state.settings.activeMonth,o=this.state.transactions.length===0,e=dt(this.state.transactions,n,6),a=pt(n,this.state.envelopes,this.state.transactions),r=A(this.state.debts.map(T=>T.balanceCents)),l=this.state.forecast.liquidCashCents+this.state.forecast.investmentBalanceCents,c=l-r,p=Z(this.state.forecast.liquidCashCents,t.essentialSpendCents,this.state.forecast.targetRunwayMonths),m=p.monthlyEssentialExpensesCents>0,u=t.incomeCents>0||t.totalBudgetedCents>0||t.totalExpenseCents>0,g=t.readyToAssignCents<0?"text-rose":t.readyToAssignCents===0?u?"text-emerald":"":"text-cyan",M=t.netCashFlowCents<0?"text-rose":t.netCashFlowCents>0?"text-emerald":"",C=m?`${p.runwayMonths.toFixed(1)} mo`:"\u2014",x=m?p.status==="strong"?"text-emerald":p.status==="building"?"text-amber":"text-rose":"text-muted",$=t.envelopeSummaries.filter(T=>T.status==="overspent"),f=t.envelopeSummaries.some(T=>T.budgetedCents>0||T.spentCents>0||T.rolloverCents!==0);return`
+      ${o?`
         <section class="onboarding-hero">
-          <div>
+          <div class="onboarding-copy">
+            <span class="onboarding-eyebrow">100% Private &bull; Runs Entirely in Your Browser</span>
             <h1>Welcome to LedgerMatrix</h1>
             <p>
-              Your 100% private, local-first personal finance command center. No bank logins, no cloud servers,
-              zero tracking. Explore a full 6-month interactive workspace with one click or start recording your own budget.
+              Your data stays 100% in your browser \u2014 no bank logins, no cloud accounts, zero tracking.
+              Load a realistic 6-month sample budget to explore every chart, or add your first income transaction.
             </p>
           </div>
           <div class="onboarding-actions">
-            <button type="button" class="btn btn-primary" data-action="load-demo">Load Realistic Demo</button>
-            <button type="button" class="btn" data-action="open-tx-modal">+ Add First Transaction</button>
-            <button type="button" class="btn" data-tab="data">Import Bank CSV</button>
+            <button type="button" class="btn btn-primary btn-lg" data-action="load-demo">Load 6-Month Sample Budget</button>
+            <button type="button" class="btn btn-lg" data-action="open-tx-modal-income">+ Add First Income</button>
+            <button type="button" class="btn btn-lg" data-tab="data">Import Bank CSV</button>
           </div>
         </section>
       `:""}
       <section class="kpi-grid">
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Ready to Assign</div>
-          <div class="kpi-value tabular ${h}">${d(b(t.readyToAssignCents,s))}</div>
-          <div class="kpi-meta">Income ${d(b(t.incomeCents,s))} &minus; Assigned ${d(b(t.totalBudgetedCents,s))}</div>
+          <div class="kpi-value tabular ${g}">${d(b(t.readyToAssignCents,s))}</div>
+          <div class="kpi-meta">${u?`Income ${d(b(t.incomeCents,s))} &minus; Assigned ${d(b(t.totalBudgetedCents,s))}`:"Add income or set envelope budgets"}</div>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Monthly Net Cash Flow</div>
-          <div class="kpi-value tabular ${t.netCashFlowCents>=0?"text-emerald":"text-rose"}">${d(b(t.netCashFlowCents,s,{signed:!0}))}</div>
-          <div class="kpi-meta">Savings rate: ${t.savingsRatePct.toFixed(1)}% &bull; Spent ${d(b(t.totalExpenseCents,s))}</div>
+          <div class="kpi-value tabular ${M}">${d(t.netCashFlowCents===0?b(0,s):b(t.netCashFlowCents,s,{signed:!0}))}</div>
+          <div class="kpi-meta">${t.incomeCents>0||t.totalExpenseCents>0?`Savings rate: ${t.savingsRatePct.toFixed(1)}% &bull; Spent ${d(b(t.totalExpenseCents,s))}`:"No transactions recorded this month"}</div>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Estimated Net Worth</div>
-          <div class="kpi-value tabular">${d(b(l,s))}</div>
-          <div class="kpi-meta">Assets ${d(b(this.state.forecast.liquidCashCents+this.state.forecast.investmentBalanceCents,s))} &minus; Debt ${d(b(r,s))}</div>
+          <div class="kpi-value tabular ${c>0?"text-emerald":c<0?"text-rose":""}">${d(b(c,s))}</div>
+          <div class="kpi-meta">${l>0||r>0?`Assets ${d(b(l,s))} &minus; Debt ${d(b(r,s))}`:"Set cash, investments & debts to track"}</div>
         </div>
-        <div class="card">
+        <div class="card kpi-card">
           <div class="kpi-label">Emergency Runway</div>
-          <div class="kpi-value tabular ${c.status==="strong"?"text-emerald":c.status==="building"?"text-amber":"text-rose"}">${c.runwayMonths.toFixed(1)} mo</div>
-          <div class="kpi-meta">Target: ${c.targetRunwayMonths} mo &bull; Essentials ${d(b(c.monthlyEssentialExpensesCents,s))}/mo</div>
+          <div class="kpi-value tabular ${x}">${d(C)}</div>
+          <div class="kpi-meta">${m?`Target: ${p.targetRunwayMonths} mo &bull; Essentials ${d(b(p.monthlyEssentialExpensesCents,s))}/mo`:`No data yet &bull; Target: ${p.targetRunwayMonths} mo`}</div>
         </div>
       </section>
 
@@ -238,7 +247,7 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
               <p class="card-subtitle">Income vs Expenses & Net Savings trajectory</p>
             </div>
           </div>
-          ${yt(n,s)}
+          ${At(e,s)}
         </div>
         <div class="card">
           <div class="card-header">
@@ -247,7 +256,7 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
               <p class="card-subtitle">Click any slice or category to filter transactions</p>
             </div>
           </div>
-          ${Ct(e,s,this.filters.category)}
+          ${It(a,s,this.filters.category)}
         </div>
       </section>
 
@@ -256,51 +265,54 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           <div class="card-header">
             <div>
               <h2 class="card-title">Envelope Health Snapshot</h2>
-              <p class="card-subtitle">${f.length>0?`${f.length} overspent alert(s)`:"All envelopes within target"}</p>
+              <p class="card-subtitle">${f?$.length>0?`${$.length} overspent alert(s)`:"All envelopes within target":"No monthly envelope budgets assigned yet"}</p>
             </div>
             <button type="button" class="btn btn-sm" data-tab="budget">Manage Envelopes</button>
           </div>
-          <div class="envelope-list">
-            ${t.envelopeSummaries.slice(0,5).map(m=>`
-                <div>
-                  <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:5px;">
-                    <span><i class="dot" style="background:${d(m.envelope.color)}"></i>${d(m.envelope.name)}</span>
-                    <span class="tabular">
-                      <strong>${d(b(m.spentCents,s))}</strong> / ${d(b(m.budgetedCents+m.rolloverCents,s))}
-                    </span>
-                  </div>
-                  <div class="progress-track">
-                    <div class="progress-fill ${m.status}" style="width:${Math.min(100,m.utilizationPct)}%"></div>
-                  </div>
+          ${f?`
+                <div class="envelope-list">
+                  ${t.envelopeSummaries.slice(0,5).map(T=>`
+                      <div class="snapshot-envelope-row">
+                        <div class="snapshot-envelope-head">
+                          <span class="snapshot-envelope-label"><i class="dot" style="background:${d(T.envelope.color)}"></i>${d(T.envelope.name)}</span>
+                          <span class="tabular snapshot-envelope-nums">
+                            <strong>${d(b(T.spentCents,s))}</strong>
+                            <span class="text-muted">/ ${d(b(T.budgetedCents+T.rolloverCents,s))}</span>
+                          </span>
+                        </div>
+                        <div class="progress-track">
+                          <div class="progress-fill ${T.status}" style="width:${Math.min(100,T.utilizationPct)}%"></div>
+                        </div>
+                      </div>
+                    `).join("")}
                 </div>
-              `).join("")}
-          </div>
+              `:'<div class="chart-empty">Set your monthly envelope targets in <strong>Budget Envelopes</strong> or load the 6-month sample budget.</div>'}
         </div>
         <div class="card">
           <div class="card-header">
             <div>
               <h2 class="card-title">Recent Transactions</h2>
-              <p class="card-subtitle">Latest activity in ${d(D(i,!0))}</p>
+              <p class="card-subtitle">Latest activity in ${d(F(n,!0))}</p>
             </div>
             <button type="button" class="btn btn-sm" data-tab="transactions">View All</button>
           </div>
-          ${this.renderMiniTransactionsTable(i)}
+          ${this.renderMiniTransactionsTable(n)}
         </div>
       </section>
-    `}renderMiniTransactionsTable(t){let s=this.state.settings.currency,i=new Map(this.state.envelopes.map(n=>[n.id,n])),a=this.state.transactions.filter(n=>W(n.date)===t).sort((n,e)=>e.date.localeCompare(n.date)).slice(0,6);return a.length===0?`<div class="chart-empty">No transactions in ${d(D(t,!0))}.</div>`:`
+    `}renderMiniTransactionsTable(t){let s=this.state.settings.currency,n=new Map(this.state.envelopes.map(e=>[e.id,e])),o=this.state.transactions.filter(e=>H(e.date)===t).sort((e,a)=>a.date.localeCompare(e.date)).slice(0,6);return o.length===0?`<div class="chart-empty">No transactions in ${d(F(t,!0))}.</div>`:`
       <div class="table-wrap">
         <table class="data-table">
           <tbody>
-            ${a.map(n=>{let e=i.get(n.categoryId);return`
+            ${o.map(e=>{let a=n.get(e.categoryId);return`
                   <tr>
-                    <td class="tabular text-muted" style="white-space:nowrap">${d(n.date)}</td>
+                    <td class="tabular text-muted" style="white-space:nowrap">${d(e.date)}</td>
                     <td>
-                      <div style="font-weight:600">${d(n.description)}</div>
-                      <small class="text-muted">${d(n.type==="income"?"Income":e?.name||n.categoryId)}</small>
+                      <div style="font-weight:600">${d(e.description)}</div>
+                      <small class="text-muted">${d(e.type==="income"?"Income":a?.name||e.categoryId)}</small>
                     </td>
                     <td class="tabular" style="text-align:right;font-weight:700">
-                      <span class="${n.type==="income"?"text-emerald":""}">
-                        ${n.type==="income"?"+":"-"}${d(b(n.amountCents,s))}
+                      <span class="${e.type==="income"?"text-emerald":""}">
+                        ${e.type==="income"?"+":"-"}${d(b(e.amountCents,s))}
                       </span>
                     </td>
                   </tr>
@@ -308,57 +320,76 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           </tbody>
         </table>
       </div>
-    `}renderBudgetTab(t){let s=this.state.settings.currency,i=V(this.state.recurringTemplates,this.state.settings.activeMonth);return`
+    `}renderBudgetTab(t){let s=this.state.settings.currency,n=at(this.state.recurringTemplates,this.state.settings.activeMonth),o=t.readyToAssignCents<0?"is-overspent":t.readyToAssignCents===0?"is-balanced":"is-ready";return`
       <div class="card" style="margin-bottom:20px;">
-        <div class="card-header">
+        <div class="budget-hero-header">
           <div>
             <h2 class="card-title">Zero-Based Monthly Allocation</h2>
-            <p class="card-subtitle">Assign every unit of income to an envelope until Ready to Assign equals zero.</p>
+            <p class="card-subtitle">Give every dollar of income a job until Ready to Assign reaches zero.</p>
           </div>
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <span class="badge ${t.readyToAssignCents<0?"badge-overspent":t.readyToAssignCents===0?"badge-healthy":"badge-neutral"} tabular">
-              Ready to Assign: ${d(b(t.readyToAssignCents,s))}
-            </span>
-            ${i>0?`<button type="button" class="btn btn-primary btn-sm" data-action="post-recurring">Post ${i} Recurring Bill(s)</button>`:""}
+          <div class="budget-hero-actions">
+            ${n>0?`<button type="button" class="btn btn-primary" data-action="post-recurring">Post ${n} Recurring Bill${n===1?"":"s"}</button>`:this.state.recurringTemplates.length>0?'<span class="badge badge-healthy">All Recurring Posted</span>':'<button type="button" class="btn btn-sm" data-tab="transactions">Set Up Recurring Bills</button>'}
+          </div>
+        </div>
+
+        <div class="budget-summary-strip">
+          <div class="budget-metric">
+            <small>Monthly Income</small>
+            <strong class="tabular">${d(b(t.incomeCents,s))}</strong>
+          </div>
+          <div class="budget-metric">
+            <small>Total Assigned</small>
+            <strong class="tabular">${d(b(t.totalBudgetedCents,s))}</strong>
+          </div>
+          <div class="budget-metric">
+            <small>Total Spent</small>
+            <strong class="tabular">${d(b(t.totalExpenseCents,s))}</strong>
+          </div>
+          <div class="budget-metric budget-metric-rta ${o}">
+            <small>Ready to Assign</small>
+            <strong class="tabular">${d(b(t.readyToAssignCents,s))}</strong>
           </div>
         </div>
 
         <div class="envelope-list">
-          ${t.envelopeSummaries.map(a=>{let n=a.budgetedCents+a.rolloverCents;return`
+          ${t.envelopeSummaries.map(e=>{let a=e.budgetedCents+e.rolloverCents,r=a===0&&e.spentCents===0?"Unassigned":e.status==="overspent"?"Overspent":e.status==="warning"?"Near Limit":"On Track",l=a===0&&e.spentCents===0?"badge-neutral":`badge-${e.status}`;return`
                 <div class="envelope-card">
                   <div class="envelope-row-top">
                     <div class="envelope-name">
-                      <i class="dot" style="background:${d(a.envelope.color)}"></i>
-                      <span>${d(a.envelope.name)}</span>
-                      <span class="badge badge-${a.status}">${a.status==="overspent"?"Overspent":a.status==="warning"?"Near Limit":"On Track"}</span>
-                      ${a.envelope.essential?'<span class="badge badge-neutral">Essential</span>':""}
+                      <i class="dot" style="background:${d(e.envelope.color)}"></i>
+                      <span>${d(e.envelope.name)}</span>
+                      <span class="badge ${l}">${r}</span>
+                      ${e.envelope.essential?'<span class="badge badge-neutral">Essential</span>':""}
                     </div>
-                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <label style="font-size:12px;color:var(--text-secondary)">Budget:</label>
-                      <input
-                        type="text"
-                        class="inline-budget-input tabular"
-                        data-bind="envelope-budget"
-                        data-id="${d(a.envelope.id)}"
-                        value="${d(R(a.budgetedCents))}"
-                      />
-                      <button type="button" class="btn btn-sm" data-action="toggle-rollover" data-id="${d(a.envelope.id)}">
-                        Rollover: ${a.envelope.rollover?"ON":"OFF"}
+                    <div class="envelope-controls">
+                      <label class="inline-budget-label">
+                        <span>Budget</span>
+                        <input
+                          type="text"
+                          class="inline-budget-input tabular"
+                          data-bind="envelope-budget"
+                          data-id="${d(e.envelope.id)}"
+                          value="${d(j(e.budgetedCents))}"
+                          aria-label="Monthly budget for ${d(e.envelope.name)}"
+                        />
+                      </label>
+                      <button type="button" class="btn btn-sm ${e.envelope.rollover?"is-toggle-on":""}" data-action="toggle-rollover" data-id="${d(e.envelope.id)}">
+                        Rollover: ${e.envelope.rollover?"ON":"OFF"}
                       </button>
-                      <button type="button" class="btn btn-danger btn-sm" data-action="delete-envelope" data-id="${d(a.envelope.id)}">Remove</button>
+                      <button type="button" class="btn btn-danger btn-sm" data-action="delete-envelope" data-id="${d(e.envelope.id)}">Remove</button>
                     </div>
                   </div>
                   <div class="progress-track">
-                    <div class="progress-fill ${a.status}" style="width:${Math.min(100,a.utilizationPct)}%"></div>
+                    <div class="progress-fill ${e.status}" style="width:${Math.min(100,e.utilizationPct)}%"></div>
                   </div>
                   <div class="envelope-meta tabular">
-                    <span>Spent: <strong>${d(b(a.spentCents,s))}</strong></span>
-                    <span>Rollover: <strong>${d(b(a.rolloverCents,s,{signed:!0}))}</strong></span>
-                    <span>Pool: <strong>${d(b(n,s))}</strong></span>
-                    <span class="${a.availableCents<0?"text-rose":"text-emerald"}">
-                      Available: <strong>${d(b(a.availableCents,s))}</strong>
+                    <span>Spent: <strong>${d(b(e.spentCents,s))}</strong></span>
+                    <span>Rollover: <strong>${d(b(e.rolloverCents,s,{signed:!0}))}</strong></span>
+                    <span>Pool: <strong>${d(b(a,s))}</strong></span>
+                    <span class="${e.availableCents<0?"text-rose":e.availableCents>0?"text-emerald":"text-muted"}">
+                      Available: <strong>${d(b(e.availableCents,s))}</strong>
                     </span>
-                    <span>${a.utilizationPct.toFixed(1)}% used</span>
+                    <span class="envelope-util">${e.utilizationPct.toFixed(0)}% used</span>
                   </div>
                 </div>
               `}).join("")}
@@ -367,12 +398,15 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
 
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">Add Category Envelope</h2>
+          <div>
+            <h2 class="card-title">Add Category Envelope</h2>
+            <p class="card-subtitle">Create a custom spending or savings category with optional rollover.</p>
+          </div>
         </div>
         <form data-form="add-envelope" class="form-grid">
-          <div class="field">
+          <div class="field field-full">
             <label>Envelope Name</label>
-            <input name="name" placeholder="e.g. Travel Fund" required />
+            <input name="name" placeholder="e.g. Travel Fund, Pet Care, or Home Maintenance" required />
           </div>
           <div class="field">
             <label>Monthly Budget</label>
@@ -382,7 +416,7 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
             <label>Accent Color</label>
             <input name="color" type="color" value="#10b981" style="height:38px;padding:3px;" />
           </div>
-          <div class="field" style="justify-content:flex-end;">
+          <div class="field" style="justify-content:center;">
             <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" name="rollover" checked /> Enable Rollover</label>
             <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" name="essential" /> Essential Living Cost</label>
           </div>
@@ -391,12 +425,12 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           </div>
         </form>
       </div>
-    `}renderTransactionsTab(){let t=this.state.settings.currency,s=this.state.settings.activeMonth,i=new Map(this.state.envelopes.map(e=>[e.id,e])),a=this.state.transactions.filter(e=>{if(this.filters.monthScope==="active"&&W(e.date)!==s||this.filters.type!=="all"&&e.type!==this.filters.type||this.filters.category&&e.categoryId!==this.filters.category||this.filters.tag&&!e.tags.some(r=>r.toLowerCase().includes(this.filters.tag.toLowerCase())))return!1;if(this.filters.search){let r=this.filters.search.toLowerCase(),l=i.get(e.categoryId)?.name.toLowerCase()||"";if(!(e.description.toLowerCase().includes(r)||l.includes(r)||e.tags.some(h=>h.toLowerCase().includes(r))))return!1}return!0}).sort((e,r)=>r.date.localeCompare(e.date)),n=V(this.state.recurringTemplates,s);return`
+    `}renderTransactionsTab(){let t=this.state.settings.currency,s=this.state.settings.activeMonth,n=new Map(this.state.envelopes.map(a=>[a.id,a])),o=this.state.transactions.filter(a=>{if(this.filters.monthScope==="active"&&H(a.date)!==s||this.filters.type!=="all"&&a.type!==this.filters.type||this.filters.category&&a.categoryId!==this.filters.category||this.filters.tag&&!a.tags.some(r=>r.toLowerCase().includes(this.filters.tag.toLowerCase())))return!1;if(this.filters.search){let r=this.filters.search.toLowerCase(),l=n.get(a.categoryId)?.name.toLowerCase()||"";if(!(a.description.toLowerCase().includes(r)||l.includes(r)||a.tags.some(p=>p.toLowerCase().includes(r))))return!1}return!0}).sort((a,r)=>r.date.localeCompare(a.date)),e=at(this.state.recurringTemplates,s);return`
       <div class="card" style="margin-bottom:20px;">
         <div class="card-header">
           <div>
             <h2 class="card-title">Transaction Ledger</h2>
-            <p class="card-subtitle">Showing ${a.length} matching transaction(s)</p>
+            <p class="card-subtitle">Showing ${o.length} matching transaction(s)</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" data-action="open-tx-modal">+ Quick Add <kbd>N</kbd></button>
@@ -409,7 +443,7 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           <select data-bind="filter-category">
             <option value="">All Categories</option>
             <option value="income" ${this.filters.category==="income"?"selected":""}>Income</option>
-            ${this.state.envelopes.map(e=>`<option value="${d(e.id)}" ${this.filters.category===e.id?"selected":""}>${d(e.name)}</option>`).join("")}
+            ${this.state.envelopes.map(a=>`<option value="${d(a.id)}" ${this.filters.category===a.id?"selected":""}>${d(a.name)}</option>`).join("")}
           </select>
           <select data-bind="filter-type">
             <option value="all" ${this.filters.type==="all"?"selected":""}>All Types</option>
@@ -417,13 +451,13 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
             <option value="income" ${this.filters.type==="income"?"selected":""}>Income Only</option>
           </select>
           <select data-bind="filter-scope">
-            <option value="active" ${this.filters.monthScope==="active"?"selected":""}>Active Month (${d(D(s,!0))})</option>
+            <option value="active" ${this.filters.monthScope==="active"?"selected":""}>Active Month (${d(F(s,!0))})</option>
             <option value="all" ${this.filters.monthScope==="all"?"selected":""}>All Months</option>
           </select>
           <input placeholder="Filter tag..." value="${d(this.filters.tag)}" data-bind="filter-tag" />
         </div>
 
-        ${a.length===0?'<div class="chart-empty">No transactions match the active filters. Press <kbd>N</kbd> to add one.</div>':`
+        ${o.length===0?'<div class="chart-empty">No transactions match the active filters. Press <kbd>N</kbd> to add one.</div>':`
               <div class="table-wrap">
                 <table class="data-table">
                   <thead>
@@ -437,23 +471,23 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
                     </tr>
                   </thead>
                   <tbody>
-                    ${a.map(e=>{let r=i.get(e.categoryId);return`
+                    ${o.map(a=>{let r=n.get(a.categoryId);return`
                           <tr>
-                            <td class="tabular text-muted" style="white-space:nowrap">${d(e.date)}</td>
-                            <td style="font-weight:600">${d(e.description)}</td>
+                            <td class="tabular text-muted" style="white-space:nowrap">${d(a.date)}</td>
+                            <td style="font-weight:600">${d(a.description)}</td>
                             <td>
-                              ${e.type==="income"?'<span class="badge badge-healthy">Income</span>':`<span><i class="dot" style="background:${d(r?.color||"#64748b")}"></i>${d(r?.name||e.categoryId)}</span>`}
+                              ${a.type==="income"?'<span class="badge badge-healthy">Income</span>':`<span><i class="dot" style="background:${d(r?.color||"#64748b")}"></i>${d(r?.name||a.categoryId)}</span>`}
                             </td>
-                            <td>${e.tags.map(l=>`<span class="tag-chip">#${d(l)}</span>`).join("")}</td>
+                            <td>${a.tags.map(l=>`<span class="tag-chip">#${d(l)}</span>`).join("")}</td>
                             <td class="tabular" style="text-align:right;font-weight:700;white-space:nowrap">
-                              <span class="${e.type==="income"?"text-emerald":""}">
-                                ${e.type==="income"?"+":"-"}${d(b(e.amountCents,t))}
+                              <span class="${a.type==="income"?"text-emerald":""}">
+                                ${a.type==="income"?"+":"-"}${d(b(a.amountCents,t))}
                               </span>
                             </td>
                             <td style="text-align:right">
                               <div class="row-actions">
-                                <button type="button" class="btn btn-sm" data-action="edit-tx" data-id="${d(e.id)}">Edit</button>
-                                <button type="button" class="btn btn-danger btn-sm" data-action="delete-tx" data-id="${d(e.id)}">Delete</button>
+                                <button type="button" class="btn btn-sm" data-action="edit-tx" data-id="${d(a.id)}">Edit</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-action="delete-tx" data-id="${d(a.id)}">Delete</button>
                               </div>
                             </td>
                           </tr>
@@ -471,7 +505,7 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
             <p class="card-subtitle">Post recurring monthly templates with a single click (duplicate-protected per month).</p>
           </div>
           <button type="button" class="btn btn-primary btn-sm" data-action="post-recurring">
-            Post Recurring for ${d(D(s,!0))} (${n} pending)
+            Post Recurring for ${d(F(s,!0))} (${e} pending)
           </button>
         </div>
 
@@ -489,14 +523,14 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
                     </tr>
                   </thead>
                   <tbody>
-                    ${this.state.recurringTemplates.map(e=>{let r=e.postedMonths.includes(s);return`
+                    ${this.state.recurringTemplates.map(a=>{let r=a.postedMonths.includes(s);return`
                           <tr>
-                            <td style="font-weight:600">${d(e.name)}</td>
-                            <td class="tabular">Day ${e.dayOfMonth}</td>
-                            <td>${d(e.type==="income"?"Income":i.get(e.categoryId)?.name||e.categoryId)}</td>
-                            <td class="tabular" style="text-align:right;font-weight:700">${d(b(e.amountCents,t))}</td>
+                            <td style="font-weight:600">${d(a.name)}</td>
+                            <td class="tabular">Day ${a.dayOfMonth}</td>
+                            <td>${d(a.type==="income"?"Income":n.get(a.categoryId)?.name||a.categoryId)}</td>
+                            <td class="tabular" style="text-align:right;font-weight:700">${d(b(a.amountCents,t))}</td>
                             <td><span class="badge ${r?"badge-healthy":"badge-warning"}">${r?"Posted":"Pending"}</span></td>
-                            <td style="text-align:right"><button type="button" class="btn btn-danger btn-sm" data-action="delete-recurring" data-id="${d(e.id)}">Remove</button></td>
+                            <td style="text-align:right"><button type="button" class="btn btn-danger btn-sm" data-action="delete-recurring" data-id="${d(a.id)}">Remove</button></td>
                           </tr>
                         `}).join("")}
                   </tbody>
@@ -517,14 +551,49 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           <div class="field">
             <label>Category</label>
             <select name="categoryId">
-              ${this.state.envelopes.map(e=>`<option value="${d(e.id)}">${d(e.name)}</option>`).join("")}
+              ${this.state.envelopes.map(a=>`<option value="${d(a.id)}">${d(a.name)}</option>`).join("")}
             </select>
           </div>
           <div class="field"><label>Day of Month (1-28)</label><input name="day" type="number" min="1" max="28" value="1" required /></div>
           <div class="field" style="justify-content:flex-end;"><button type="submit" class="btn">Add Template</button></div>
         </form>
       </div>
-    `}renderDebtTab(){let t=this.state.settings.currency,s=Math.round(this.state.settings.extraDebtPaymentCents/100),i=st(this.state.debts,this.state.settings.extraDebtPaymentCents,this.state.settings.activeMonth);return`
+    `}renderDebtTab(){let t=this.state.settings.currency,s=Math.round(this.state.settings.extraDebtPaymentCents/100),n=ht(this.state.debts,this.state.settings.extraDebtPaymentCents,this.state.settings.activeMonth),o=this.state.debts.length>0,e=Math.max(0,n.interestSavedWithAvalancheCents),a=Math.max(0,n.monthsSavedWithAvalanche),r=o&&!n.avalanche.unpayable&&!n.snowball.unpayable?e>0||a>0?`
+          <div class="avalanche-highlight">
+            <div class="avalanche-highlight-badge">Recommended Strategy</div>
+            <div class="avalanche-highlight-headline tabular">
+              Avalanche saves <strong>${d(b(e,t))}</strong> in interest${a>0?` &amp; finishes <strong>${a} ${a===1?"month":"months"} faster</strong>`:" on the same payoff timeline"}
+            </div>
+            <p class="avalanche-highlight-sub">
+              Attacking your highest-APR balance first shrinks monthly interest compounding while Snowball clears smaller low-APR balances first.
+            </p>
+          </div>
+        `:`
+          <div class="avalanche-highlight is-neutral">
+            <div class="avalanche-highlight-badge">Strategy Comparison</div>
+            <div class="avalanche-highlight-headline">
+              Both strategies produce the same payoff timeline for your current accounts.
+            </div>
+            <p class="avalanche-highlight-sub">
+              When your smallest debt also carries the highest APR, Snowball and Avalanche follow the exact same order.
+            </p>
+          </div>
+        `:"",l=o&&n.avalanche.payoffOrder.length>1?`
+          <div class="payoff-order-grid">
+            <div class="payoff-order-box">
+              <div class="payoff-order-title"><i class="dot" style="background:var(--accent-emerald)"></i>Avalanche Payoff Order</div>
+              <ol class="payoff-order-list">
+                ${n.avalanche.payoffOrder.map(c=>`<li><span>${d(c.name)}</span><strong class="tabular">Mo ${c.payoffMonthIndex} (${d(F(c.payoffDate,!0))})</strong></li>`).join("")}
+              </ol>
+            </div>
+            <div class="payoff-order-box">
+              <div class="payoff-order-title"><i class="dot" style="background:var(--accent-amber)"></i>Snowball Payoff Order</div>
+              <ol class="payoff-order-list">
+                ${n.snowball.payoffOrder.map(c=>`<li><span>${d(c.name)}</span><strong class="tabular">Mo ${c.payoffMonthIndex} (${d(F(c.payoffDate,!0))})</strong></li>`).join("")}
+              </ol>
+            </div>
+          </div>
+        `:"";return`
       <div class="card" style="margin-bottom:20px;">
         <div class="card-header">
           <div>
@@ -539,27 +608,31 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
         </div>
         <input type="range" min="0" max="2500" step="25" value="${s}" data-bind="extra-debt-slider" />
 
+        ${r}
+
         <div class="pill-summary">
           <div class="stat-pill">
-            <small>Snowball Payoff (Smallest First)</small>
-            <strong class="tabular text-amber">${i.snowball.unpayable?"Unpayable":`${i.snowball.monthsToPayoff} mo (${D(i.snowball.payoffDate,!0)})`}</strong>
-            <div class="kpi-meta tabular">Interest: ${d(b(i.snowball.totalInterestCents,t))}</div>
-          </div>
-          <div class="stat-pill">
             <small>Avalanche Payoff (Highest APR First)</small>
-            <strong class="tabular text-emerald">${i.avalanche.unpayable?"Unpayable":`${i.avalanche.monthsToPayoff} mo (${D(i.avalanche.payoffDate,!0)})`}</strong>
-            <div class="kpi-meta tabular">Interest: ${d(b(i.avalanche.totalInterestCents,t))}</div>
+            <strong class="tabular text-emerald">${o?n.avalanche.unpayable?"Unpayable":`${n.avalanche.monthsToPayoff} mo (${F(n.avalanche.payoffDate,!0)})`:"\u2014"}</strong>
+            <div class="kpi-meta tabular">Total interest: ${d(b(n.avalanche.totalInterestCents,t))}</div>
           </div>
           <div class="stat-pill">
-            <small>Avalanche Advantage</small>
-            <strong class="tabular text-cyan">${d(b(Math.max(0,i.interestSavedWithAvalancheCents),t))} saved</strong>
-            <div class="kpi-meta">${i.monthsSavedWithAvalanche>0?`${i.monthsSavedWithAvalanche} month(s) faster`:"Same timeline, lower interest"}</div>
+            <small>Snowball Payoff (Smallest First)</small>
+            <strong class="tabular text-amber">${o?n.snowball.unpayable?"Unpayable":`${n.snowball.monthsToPayoff} mo (${F(n.snowball.payoffDate,!0)})`:"\u2014"}</strong>
+            <div class="kpi-meta tabular">Total interest: ${d(b(n.snowball.totalInterestCents,t))}</div>
+          </div>
+          <div class="stat-pill">
+            <small>Total Debt Balance</small>
+            <strong class="tabular">${d(b(n.avalanche.initialDebtCents,t))}</strong>
+            <div class="kpi-meta tabular">${this.state.debts.length} active account${this.state.debts.length===1?"":"s"}</div>
           </div>
         </div>
 
         <div style="margin-top:18px;">
-          ${$t(i,t)}
+          ${Dt(n,t)}
         </div>
+
+        ${l}
       </div>
 
       <div class="two-col-grid">
@@ -572,13 +645,13 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
                       <tr><th>Account</th><th style="text-align:right">Balance</th><th style="text-align:right">APR</th><th style="text-align:right">Min/mo</th><th></th></tr>
                     </thead>
                     <tbody>
-                      ${this.state.debts.map(a=>`
+                      ${this.state.debts.map(c=>`
                           <tr>
-                            <td style="font-weight:600">${d(a.name)}</td>
-                            <td class="tabular" style="text-align:right">${d(b(a.balanceCents,t))}</td>
-                            <td class="tabular" style="text-align:right">${a.apr.toFixed(2)}%</td>
-                            <td class="tabular" style="text-align:right">${d(b(a.minPaymentCents,t))}</td>
-                            <td style="text-align:right"><button type="button" class="btn btn-danger btn-sm" data-action="delete-debt" data-id="${d(a.id)}">Remove</button></td>
+                            <td style="font-weight:600">${d(c.name)}</td>
+                            <td class="tabular" style="text-align:right">${d(b(c.balanceCents,t))}</td>
+                            <td class="tabular" style="text-align:right">${c.apr.toFixed(2)}%</td>
+                            <td class="tabular" style="text-align:right">${d(b(c.minPaymentCents,t))}</td>
+                            <td style="text-align:right"><button type="button" class="btn btn-danger btn-sm" data-action="delete-debt" data-id="${d(c.id)}">Remove</button></td>
                           </tr>
                         `).join("")}
                     </tbody>
@@ -588,24 +661,43 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
         </div>
 
         <div class="card">
-          <div class="card-header"><h2 class="card-title">Add Debt Account</h2></div>
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Add Debt Account</h2>
+              <p class="card-subtitle">Balances recalculate Snowball and Avalanche curves immediately.</p>
+            </div>
+          </div>
           <form data-form="add-debt" class="form-grid">
-            <div class="field"><label>Account Name</label><input name="name" placeholder="Credit Card / Student Loan" required /></div>
-            <div class="field"><label>Current Balance</label><input name="balance" placeholder="4500.00" required /></div>
-            <div class="field"><label>APR (%)</label><input name="apr" type="number" step="0.01" min="0" max="99" placeholder="19.99" required /></div>
-            <div class="field"><label>Minimum Monthly Payment</label><input name="minPayment" placeholder="125.00" required /></div>
-            <div class="field" style="justify-content:flex-end;"><button type="submit" class="btn btn-primary">Add Debt</button></div>
+            <div class="field field-full">
+              <label>Account Name</label>
+              <input name="name" placeholder="e.g. Visa Sapphire or Auto Loan" required />
+            </div>
+            <div class="field">
+              <label>Current Balance</label>
+              <input name="balance" placeholder="4500.00" required />
+            </div>
+            <div class="field">
+              <label>APR (%)</label>
+              <input name="apr" type="number" step="0.01" min="0" max="99" placeholder="19.99" required />
+            </div>
+            <div class="field">
+              <label>Minimum Monthly Payment</label>
+              <input name="minPayment" placeholder="125.00" required />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary">Add Debt</button>
+            </div>
           </form>
         </div>
       </div>
-    `}renderForecastTab(t){let s=this.state.settings.currency,i=t.incomeCents>0?t.incomeCents:6e5,a=at({startMonth:this.state.settings.activeMonth,monthlyIncomeCents:i,assumptions:this.state.forecast,debts:this.state.debts,extraDebtPaymentCents:this.state.settings.extraDebtPaymentCents,horizonMonths:12}),n=a[0],e=a[a.length-1],r=e.netWorthCents-n.netWorthCents,l=_(this.state.forecast.liquidCashCents,t.essentialSpendCents,this.state.forecast.targetRunwayMonths);return`
+    `}renderForecastTab(t){let s=this.state.settings.currency,n=t.incomeCents,o=mt({startMonth:this.state.settings.activeMonth,monthlyIncomeCents:n,assumptions:this.state.forecast,debts:this.state.debts,extraDebtPaymentCents:this.state.settings.extraDebtPaymentCents,horizonMonths:12}),e=o[0],a=o[o.length-1],r=a.netWorthCents-e.netWorthCents,l=Z(this.state.forecast.liquidCashCents,t.essentialSpendCents,this.state.forecast.targetRunwayMonths),c=l.monthlyEssentialExpensesCents>0;return`
       <div class="card" style="margin-bottom:20px;">
         <div class="card-header">
           <div>
             <h2 class="card-title">12-Month Net-Worth & Savings Runway Forecast</h2>
-            <p class="card-subtitle">Interactive compounding model driven by your savings rate, expected return, and debt payoff.</p>
+            <p class="card-subtitle">${n>0?`Compounding model based on ${d(b(n,s))}/mo active income, expected return, and debt payoff.`:"Add an income transaction or set cash & investment balances below to model your 12-month trajectory."}</p>
           </div>
-          <span class="badge badge-healthy tabular">12-Mo Gain: ${d(b(r,s,{signed:!0}))}</span>
+          <span class="badge ${r>0?"badge-healthy":"badge-neutral"} tabular">12-Mo Change: ${d(r===0?b(0,s):b(r,s,{signed:!0}))}</span>
         </div>
 
         <div class="three-col-grid" style="margin-bottom:16px;">
@@ -626,11 +718,11 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
         <div class="form-grid" style="margin-bottom:18px;">
           <div class="field">
             <label>Current Liquid Cash</label>
-            <input value="${d(R(this.state.forecast.liquidCashCents))}" data-bind="forecast-cash" />
+            <input value="${d(j(this.state.forecast.liquidCashCents))}" data-bind="forecast-cash" />
           </div>
           <div class="field">
             <label>Current Investment Portfolio</label>
-            <input value="${d(R(this.state.forecast.investmentBalanceCents))}" data-bind="forecast-invest" />
+            <input value="${d(j(this.state.forecast.investmentBalanceCents))}" data-bind="forecast-invest" />
           </div>
           <div class="field">
             <label>Target Emergency Runway (Months)</label>
@@ -638,13 +730,13 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           </div>
         </div>
 
-        ${xt(a,s)}
+        ${Ft(o,s)}
 
         <div class="pill-summary">
-          <div class="stat-pill"><small>Starting Net Worth</small><strong class="tabular">${d(b(n.netWorthCents,s))}</strong></div>
-          <div class="stat-pill"><small>Projected 12-Mo Net Worth</small><strong class="tabular text-emerald">${d(b(e.netWorthCents,s))}</strong></div>
-          <div class="stat-pill"><small>Emergency Runway</small><strong class="tabular">${l.runwayMonths.toFixed(1)} / ${l.targetRunwayMonths} mo</strong></div>
-          <div class="stat-pill"><small>Runway Gap</small><strong class="tabular">${l.gapCents===0?"Funded!":d(b(l.gapCents,s))}</strong></div>
+          <div class="stat-pill"><small>Starting Net Worth</small><strong class="tabular">${d(b(e.netWorthCents,s))}</strong></div>
+          <div class="stat-pill"><small>Projected 12-Mo Net Worth</small><strong class="tabular ${a.netWorthCents>0?"text-emerald":""}">${d(b(a.netWorthCents,s))}</strong></div>
+          <div class="stat-pill"><small>Emergency Runway</small><strong class="tabular ${c?"":"text-muted"}">${c?`${l.runwayMonths.toFixed(1)} / ${l.targetRunwayMonths} mo`:"\u2014"}</strong></div>
+          <div class="stat-pill"><small>Runway Gap</small><strong class="tabular ${c?"":"text-muted"}">${c?l.gapCents===0?"Funded!":d(b(l.gapCents,s)):"No data yet"}</strong></div>
         </div>
       </div>
 
@@ -652,22 +744,22 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
         <div class="card">
           <div class="card-header"><h2 class="card-title">Savings Goals Tracker</h2></div>
           <div class="envelope-list">
-            ${this.state.goals.length===0?'<div class="chart-empty">Create savings goals to track milestones and ETA.</div>':this.state.goals.map(c=>{let h=nt(c);return`
+            ${this.state.goals.length===0?'<div class="chart-empty">Create savings goals to track milestones and ETA.</div>':this.state.goals.map(p=>{let m=gt(p);return`
                         <div class="envelope-card">
                           <div class="envelope-row-top">
                             <div class="envelope-name">
-                              <i class="dot" style="background:${d(c.color)}"></i>
-                              <span>${d(c.name)}</span>
+                              <i class="dot" style="background:${d(p.color)}"></i>
+                              <span>${d(p.name)}</span>
                             </div>
-                            <button type="button" class="btn btn-danger btn-sm" data-action="delete-goal" data-id="${d(c.id)}">Remove</button>
+                            <button type="button" class="btn btn-danger btn-sm" data-action="delete-goal" data-id="${d(p.id)}">Remove</button>
                           </div>
                           <div class="progress-track">
-                            <div class="progress-fill healthy" style="width:${h.progressPct}%;background:${d(c.color)}"></div>
+                            <div class="progress-fill healthy" style="width:${m.progressPct}%;background:${d(p.color)}"></div>
                           </div>
                           <div class="envelope-meta tabular">
-                            <span><strong>${d(b(c.currentCents,s))}</strong> / ${d(b(c.targetCents,s))} (${h.progressPct.toFixed(1)}%)</span>
-                            <span>+${d(b(c.monthlyContributionCents,s))}/mo</span>
-                            <span>${h.monthsToTarget===0?"Completed!":h.monthsToTarget===null?"Set monthly contribution":`ETA: ${h.monthsToTarget} mo`}</span>
+                            <span><strong>${d(b(p.currentCents,s))}</strong> / ${d(b(p.targetCents,s))} (${m.progressPct.toFixed(1)}%)</span>
+                            <span>+${d(b(p.monthlyContributionCents,s))}/mo</span>
+                            <span>${m.monthsToTarget===0?"Completed!":m.monthsToTarget===null?"Set monthly contribution":`ETA: ${m.monthsToTarget} mo`}</span>
                           </div>
                         </div>
                       `}).join("")}
@@ -677,7 +769,7 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
         <div class="card">
           <div class="card-header"><h2 class="card-title">Add Savings Goal</h2></div>
           <form data-form="add-goal" class="form-grid">
-            <div class="field"><label>Goal Name</label><input name="name" placeholder="Emergency Reserve" required /></div>
+            <div class="field field-full"><label>Goal Name</label><input name="name" placeholder="e.g. 6-Month Emergency Reserve or Japan Trip" required /></div>
             <div class="field"><label>Target Amount</label><input name="target" placeholder="15000.00" required /></div>
             <div class="field"><label>Saved So Far</label><input name="current" placeholder="3500.00" value="0.00" /></div>
             <div class="field"><label>Monthly Contribution</label><input name="monthly" placeholder="450.00" value="250.00" /></div>
@@ -686,9 +778,9 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           </form>
         </div>
       </div>
-    `}renderDataTab(){let t=this.csvWizard?.rows[0]||[],s=this.csvWizard?this.csvWizard.rows.slice(1,5):[],i=(a,n=!1)=>`
-      ${n?`<option value="-1" ${a===-1?"selected":""}>\u2014 None \u2014</option>`:""}
-      ${t.map((e,r)=>`<option value="${r}" ${a===r?"selected":""}>Col ${r+1}: ${d(e)}</option>`).join("")}
+    `}renderDataTab(){let t=this.csvWizard?.rows[0]||[],s=this.csvWizard?this.csvWizard.rows.slice(1,5):[],n=(o,e=!1)=>`
+      ${e?`<option value="-1" ${o===-1?"selected":""}>\u2014 None \u2014</option>`:""}
+      ${t.map((a,r)=>`<option value="${r}" ${o===r?"selected":""}>Col ${r+1}: ${d(a)}</option>`).join("")}
     `;return`
       <div class="two-col-grid">
         <div class="card">
@@ -707,19 +799,19 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
                 <div class="envelope-card">
                   <div style="font-weight:700;margin-bottom:10px;">Mapping: ${d(this.csvWizard.fileName)} (${Math.max(0,this.csvWizard.rows.length-1)} data rows)</div>
                   <div class="form-grid" style="margin-bottom:12px;">
-                    <div class="field"><label>Date Column</label><select data-bind="csv-map-date">${i(this.csvWizard.mapping.dateCol)}</select></div>
-                    <div class="field"><label>Description Column</label><select data-bind="csv-map-desc">${i(this.csvWizard.mapping.descriptionCol)}</select></div>
-                    <div class="field"><label>Amount Column (Signed)</label><select data-bind="csv-map-amount">${i(this.csvWizard.mapping.amountCol,!0)}</select></div>
-                    <div class="field"><label>Debit Column (Optional)</label><select data-bind="csv-map-debit">${i(this.csvWizard.mapping.debitCol,!0)}</select></div>
-                    <div class="field"><label>Credit Column (Optional)</label><select data-bind="csv-map-credit">${i(this.csvWizard.mapping.creditCol,!0)}</select></div>
-                    <div class="field"><label>Category Column (Optional)</label><select data-bind="csv-map-category">${i(this.csvWizard.mapping.categoryCol,!0)}</select></div>
+                    <div class="field"><label>Date Column</label><select data-bind="csv-map-date">${n(this.csvWizard.mapping.dateCol)}</select></div>
+                    <div class="field"><label>Description Column</label><select data-bind="csv-map-desc">${n(this.csvWizard.mapping.descriptionCol)}</select></div>
+                    <div class="field"><label>Amount Column (Signed)</label><select data-bind="csv-map-amount">${n(this.csvWizard.mapping.amountCol,!0)}</select></div>
+                    <div class="field"><label>Debit Column (Optional)</label><select data-bind="csv-map-debit">${n(this.csvWizard.mapping.debitCol,!0)}</select></div>
+                    <div class="field"><label>Credit Column (Optional)</label><select data-bind="csv-map-credit">${n(this.csvWizard.mapping.creditCol,!0)}</select></div>
+                    <div class="field"><label>Category Column (Optional)</label><select data-bind="csv-map-category">${n(this.csvWizard.mapping.categoryCol,!0)}</select></div>
                   </div>
                   ${s.length>0?`
                         <div class="table-wrap" style="margin-bottom:12px;">
                           <table class="data-table">
-                            <thead><tr>${t.slice(0,6).map(a=>`<th>${d(a)}</th>`).join("")}</tr></thead>
+                            <thead><tr>${t.slice(0,6).map(o=>`<th>${d(o)}</th>`).join("")}</tr></thead>
                             <tbody>
-                              ${s.map(a=>`<tr>${a.slice(0,6).map(n=>`<td>${d(n)}</td>`).join("")}</tr>`).join("")}
+                              ${s.map(o=>`<tr>${o.slice(0,6).map(e=>`<td>${d(e)}</td>`).join("")}</tr>`).join("")}
                             </tbody>
                           </table>
                         </div>
@@ -763,10 +855,10 @@ var H={USD:{code:"USD",symbol:"$",label:"USD ($)",decimals:2},EUR:{code:"EUR",sy
           </div>
 
           <div style="border-top:1px solid var(--border-subtle);padding-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
-            <button type="button" class="btn" data-action="load-demo">Load Realistic Demo</button>
+            <button type="button" class="btn" data-action="load-demo">Load 6-Month Sample Budget</button>
             <button type="button" class="btn btn-danger" data-action="reset-blank">Reset to Blank Workspace</button>
           </div>
         </div>
       </div>
-    `}};var Mt=document.getElementById("app");Mt&&new O(Mt);
+    `}};var Rt=document.getElementById("app");Rt&&new K(Rt);
 //# sourceMappingURL=app.js.map
