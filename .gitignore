@@ -1,0 +1,6 @@
+node_modules/
+assets/app.js.map
+.DS_Store
+Thumbs.db
+coverage/
+*.log

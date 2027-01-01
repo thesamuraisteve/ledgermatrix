@@ -1,0 +1,37 @@
+{
+  "name": "ledgermatrix",
+  "version": "1.0.0",
+  "description": "Advanced local-first personal budget, envelope allocation, debt payoff simulator, and cash-flow command center â€” 100% private in-browser with zero cloud lock-in.",
+  "type": "module",
+  "private": false,
+  "license": "MIT",
+  "homepage": "https://github.com/thesamuraisteve/ledgermatrix",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/thesamuraisteve/ledgermatrix.git"
+  },
+  "keywords": [
+    "personal-finance",
+    "budgeting",
+    "envelope-budgeting",
+    "zero-based-budget",
+    "debt-snowball",
+    "debt-avalanche",
+    "cash-flow",
+    "local-first",
+    "privacy",
+    "typescript"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}
