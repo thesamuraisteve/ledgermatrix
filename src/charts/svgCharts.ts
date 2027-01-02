@@ -1,10 +1,12 @@
 import type {
   CurrencyCode,
   DebtComparisonResult,
+  FireProjectionResult,
   ForecastMonthPoint,
   MonthlyCashFlowPoint
 } from '../types.js';
 import type { CategorySpendSlice } from '../core/budget.js';
+import { formatMonthLabel } from '../core/budget.js';
 import { formatAxisMoney, formatMoney } from '../core/money.js';
 
 function escapeAttr(str: string): string {
@@ -460,6 +462,172 @@ export function renderDebtComparisonChart(
       <div class="chart-legend">
         <span><i class="legend-swatch swatch-avalanche"></i>Avalanche (Highest APR First — Solid Emerald)</span>
         <span><i class="legend-swatch swatch-snowball"></i>Snowball (Smallest Balance First — Dashed Amber)</span>
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * 5. v2.0 FIRE / Net-Worth Projection & Milestone SVG Chart (1-30 Years)
+ * Plots Real (inflation-adjusted) Net Worth, Nominal Net Worth, FI Target line,
+ * and pinned Milestone markers ($100k, $250k, $500k, FI Target).
+ */
+export function renderFireProjectionChart(
+  projection: FireProjectionResult,
+  currency: CurrencyCode
+): string {
+  const pts = projection.yearlyPoints;
+  if (pts.length < 2) {
+    return `<div class="chart-empty">Configure income or balances to simulate your 1-30 year FIRE trajectory.</div>`;
+  }
+
+  const allVals = pts.flatMap((p) => [
+    p.realNetWorthCents,
+    p.nominalNetWorthCents,
+    p.fiTargetCents > 0 ? p.fiTargetCents : 0
+  ]);
+  const hasActivity =
+    allVals.some((v) => v !== 0) || projection.monthlySavingsCents > 0;
+  if (!hasActivity) {
+    return `<div class="chart-empty">Add income, cash, or investment balances (or load the sample budget) to project your FIRE &amp; Coast-FIRE net-worth trajectory.</div>`;
+  }
+
+  const width = 720;
+  const height = 296;
+  const pad = { top: 32, right: 28, bottom: 38, left: 68 };
+  const plotW = width - pad.left - pad.right;
+  const plotH = height - pad.top - pad.bottom;
+
+  const rawMin = Math.min(0, ...pts.map((p) => Math.min(p.realNetWorthCents, p.nominalNetWorthCents)));
+  const maxCurve = Math.max(
+    100_000_00,
+    ...pts.map((p) => Math.max(p.realNetWorthCents, p.nominalNetWorthCents))
+  );
+  // Keep FI target visible if within 2.5x of max curve so the chart doesn't flatten
+  const fiCap =
+    projection.fiTargetCents > 0 && projection.fiTargetCents <= maxCurve * 2.5
+      ? projection.fiTargetCents
+      : 0;
+  const rawMax = Math.max(maxCurve, fiCap);
+
+  const scale = computeNiceAxisScale(rawMin, rawMax, 4);
+  const range = scale.max - scale.min || 1;
+  const totalYears = Math.max(1, projection.horizonYears);
+
+  const xOfYear = (yearFloat: number) =>
+    pad.left + (Math.max(0, Math.min(totalYears, yearFloat)) / totalYears) * plotW;
+  const yOf = (val: number) =>
+    pad.top + plotH - ((Math.max(scale.min, Math.min(scale.max, val)) - scale.min) / range) * plotH;
+
+  const grid: string[] = [];
+  for (const val of scale.ticks) {
+    const y = yOf(val);
+    grid.push(
+      `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${width - pad.right}" y2="${y.toFixed(1)}" class="${val === 0 ? 'svg-axis-base' : 'svg-grid'}" />`,
+      `<text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="svg-axis-label tabular">${escapeAttr(formatAxisMoney(val, currency))}</text>`
+    );
+  }
+
+  const realCoords = pts.map(
+    (p) => `${xOfYear(p.yearIndex).toFixed(1)},${yOf(p.realNetWorthCents).toFixed(1)}`
+  );
+  const nomCoords = pts.map(
+    (p) => `${xOfYear(p.yearIndex).toFixed(1)},${yOf(p.nominalNetWorthCents).toFixed(1)}`
+  );
+  const baseY = yOf(0).toFixed(1);
+  const areaPath = `M ${xOfYear(0).toFixed(1)},${baseY} L ${realCoords.join(' L ')} L ${xOfYear(totalYears).toFixed(1)},${baseY} Z`;
+
+  // FI Target reference line
+  let fiLineSvg = '';
+  if (projection.fiTargetCents > 0 && projection.fiTargetCents <= scale.max) {
+    const fiY = yOf(projection.fiTargetCents);
+    const fiLabel = `FI Target ${formatAxisMoney(projection.fiTargetCents, currency)}`;
+    const pillW = Math.max(106, fiLabel.length * 6.5 + 18);
+    fiLineSvg = `
+      <line x1="${pad.left}" y1="${fiY.toFixed(1)}" x2="${width - pad.right}" y2="${fiY.toFixed(1)}" class="fire-target-line" />
+      <rect x="${(width - pad.right - pillW).toFixed(1)}" y="${(fiY - 22).toFixed(1)}" width="${pillW.toFixed(1)}" height="18" rx="6" class="fire-target-pill" />
+      <text x="${(width - pad.right - pillW / 2).toFixed(1)}" y="${(fiY - 9.5).toFixed(1)}" text-anchor="middle" class="fire-target-text">${escapeAttr(fiLabel)}</text>
+    `;
+  }
+
+  // Milestone markers ($100k, $250k, $500k, FI Target)
+  const milestoneSvgs: string[] = [];
+  const placedLabels: Array<{ x: number; y: number }> = [];
+  for (const ms of projection.milestones) {
+    if (!ms.reached || ms.monthIndex === null || ms.monthIndex > totalYears * 12) continue;
+    const yrFloat = ms.monthIndex / 12;
+    const mx = xOfYear(yrFloat);
+    const my = yOf(ms.targetCents);
+    const isFi = ms.id === 'ms_fi';
+
+    // De-conflict label vertical offset if close to previous milestone pill
+    let labelY = my - 15;
+    if (placedLabels.some((p) => Math.abs(p.x - mx) < 58 && Math.abs(p.y - labelY) < 20)) {
+      labelY = my + 22;
+    }
+    labelY = Math.max(pad.top + 8, Math.min(pad.top + plotH - 6, labelY));
+    placedLabels.push({ x: mx, y: labelY });
+
+    const tip = `${ms.label} reached in ${ms.date ? formatMonthLabel(ms.date, true) : `Yr ${yrFloat.toFixed(1)}`} (Year ${yrFloat.toFixed(1)} · ${formatMoney(ms.targetCents, currency)} real)`;
+    const tagText = isFi ? `FI (${ms.date ? formatMonthLabel(ms.date, true) : ''})` : ms.label;
+    const tagW = Math.max(46, tagText.length * 6.4 + 12);
+    const clampedX = Math.max(pad.left + tagW / 2, Math.min(width - pad.right - tagW / 2, mx));
+
+    milestoneSvgs.push(`
+      <g class="fire-milestone" data-tooltip="${escapeAttr(tip)}">
+        <circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="${isFi ? 6 : 4.8}" class="${isFi ? 'fire-ms-dot-fi' : 'fire-ms-dot'}"><title>${escapeAttr(tip)}</title></circle>
+        <rect x="${(clampedX - tagW / 2).toFixed(1)}" y="${(labelY - 11).toFixed(1)}" width="${tagW.toFixed(1)}" height="16" rx="5" class="${isFi ? 'fire-ms-pill-fi' : 'fire-ms-pill'}" />
+        <text x="${clampedX.toFixed(1)}" y="${(labelY + 0.5).toFixed(1)}" text-anchor="middle" class="${isFi ? 'fire-ms-text-fi' : 'fire-ms-text'}">${escapeAttr(tagText)}</text>
+      </g>
+    `);
+  }
+
+  // Year dots for hover inspection
+  const dotStep = totalYears > 15 ? 2 : 1;
+  const dots = pts
+    .filter((p) => p.yearIndex % dotStep === 0 || p.yearIndex === totalYears)
+    .map((p) => {
+      const tip = `${p.label} (${formatMonthLabel(p.month, true)}) · Real NW: ${formatMoney(p.realNetWorthCents, currency)} · Nominal NW: ${formatMoney(p.nominalNetWorthCents, currency)}`;
+      return `<circle cx="${xOfYear(p.yearIndex).toFixed(1)}" cy="${yOf(p.realNetWorthCents).toFixed(1)}" r="3.4" class="forecast-dot" data-tooltip="${escapeAttr(tip)}"><title>${escapeAttr(tip)}</title></circle>`;
+    })
+    .join('');
+
+  // X-axis labels
+  const xStep = Math.max(1, Math.ceil(totalYears / 6));
+  const xLabels: string[] = [];
+  for (let y = 0; y <= totalYears; y += xStep) {
+    xLabels.push(
+      `<text x="${xOfYear(y).toFixed(1)}" y="${height - 10}" text-anchor="middle" class="svg-axis-label">${y === 0 ? 'Now' : `Yr ${y}`}</text>`
+    );
+  }
+  if (totalYears % xStep !== 0 && totalYears - Math.floor(totalYears / xStep) * xStep >= xStep * 0.5) {
+    xLabels.push(
+      `<text x="${xOfYear(totalYears).toFixed(1)}" y="${height - 10}" text-anchor="middle" class="svg-axis-label">Yr ${totalYears}</text>`
+    );
+  }
+
+  return `
+    <div class="svg-chart-wrap">
+      <svg viewBox="0 0 ${width} ${height}" class="svg-chart" role="img" aria-label="FIRE and Net Worth Trajectory">
+        <defs>
+          <linearGradient id="fireNwGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--accent-emerald)" stop-opacity="0.34" />
+            <stop offset="100%" stop-color="var(--accent-emerald)" stop-opacity="0.02" />
+          </linearGradient>
+        </defs>
+        ${grid.join('')}
+        ${fiLineSvg}
+        <path d="${areaPath}" fill="url(#fireNwGrad)" />
+        <polyline points="${nomCoords.join(' ')}" fill="none" class="fire-nominal-line" />
+        <polyline points="${realCoords.join(' ')}" fill="none" class="forecast-nw-line" />
+        ${dots}
+        ${milestoneSvgs.join('')}
+        ${xLabels.join('')}
+      </svg>
+      <div class="chart-legend">
+        <span><i class="dot" style="background:var(--accent-emerald)"></i>Real Net Worth (Inflation-Adjusted)</span>
+        <span><i class="dot" style="background:var(--accent-cyan)"></i>Nominal Net Worth</span>
+        <span><i class="legend-swatch swatch-fire"></i>FI Target (${projection.safeWithdrawalRatePct.toFixed(1)}% SWR)</span>
       </div>
     </div>
   `;

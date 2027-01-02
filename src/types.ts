@@ -6,10 +6,15 @@ export type TransactionType = 'income' | 'expense';
 
 export type EnvelopeStatus = 'healthy' | 'warning' | 'overspent';
 
+export type AccountType = 'checking' | 'savings' | 'credit_card' | 'investment';
+
+export type RecurringCadence = 'monthly' | 'biweekly' | 'annual';
+
 export type TabId =
   | 'overview'
   | 'budget'
   | 'transactions'
+  | 'recurring'
   | 'debt'
   | 'forecast'
   | 'data';
@@ -21,6 +26,31 @@ export interface CurrencyConfig {
   symbol: string;
   label: string;
   decimals: number;
+}
+
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  openingBalanceCents: Cents;
+  color: string;
+}
+
+export interface AccountBalanceSummary {
+  account: Account;
+  balanceCents: Cents;
+  inflowCents: Cents;
+  outflowCents: Cents;
+  transactionCount: number;
+}
+
+export interface CategorizationRule {
+  id: string;
+  /** Keyword or slash/comma-separated aliases, e.g. "woolworths/trader joes" */
+  keyword: string;
+  categoryId: string;
+  accountId?: string;
+  enabled: boolean;
 }
 
 export interface CategoryEnvelope {
@@ -45,6 +75,8 @@ export interface Transaction {
   amountCents: Cents;
   type: TransactionType;
   categoryId: string;
+  /** Optional account link (defaults to Checking when omitted) */
+  accountId?: string;
   tags: string[];
   notes?: string;
   recurringTemplateId?: string;
@@ -56,8 +88,18 @@ export interface RecurringTemplate {
   amountCents: Cents;
   type: TransactionType;
   categoryId: string;
+  /** Billing cadence: monthly (default), biweekly, or annual */
+  cadence?: RecurringCadence;
   /** Day of month 1-28 */
   dayOfMonth: number;
+  /** Month of year 1-12 (used when cadence is 'annual') */
+  annualMonth?: number;
+  /** Optional account link */
+  accountId?: string;
+  /** Marks recurring expense as a subscription for Subscription Radar */
+  isSubscription?: boolean;
+  /** User-flagged as unused/cancel candidate for savings estimator */
+  flaggedUnused?: boolean;
   tags: string[];
   active: boolean;
   /** Months (YYYY-MM) where this template has already been posted */
@@ -93,6 +135,12 @@ export interface ForecastAssumptions {
   investmentAllocationPct: number;
   /** Target emergency runway in months */
   targetRunwayMonths: number;
+  /** v2.0: FIRE simulation horizon in years (1-30) */
+  horizonYears?: number;
+  /** v2.0: Expected annual inflation percentage, e.g. 2.5 */
+  inflationPct?: number;
+  /** v2.0: Safe Withdrawal Rate percentage, e.g. 3.5 or 4.0 */
+  safeWithdrawalRatePct?: number;
 }
 
 export interface WorkspaceSettings {
@@ -105,6 +153,8 @@ export interface WorkspaceSettings {
 export interface WorkspaceState {
   version: number;
   settings: WorkspaceSettings;
+  accounts?: Account[];
+  rules?: CategorizationRule[];
   envelopes: CategoryEnvelope[];
   transactions: Transaction[];
   recurringTemplates: RecurringTemplate[];
@@ -190,6 +240,53 @@ export interface ForecastMonthPoint {
   debtCents: Cents;
   netWorthCents: Cents;
   cumulativeSavingsCents: Cents;
+}
+
+export interface FireYearPoint {
+  yearIndex: number;
+  monthIndex: number;
+  month: string;
+  label: string;
+  nominalNetWorthCents: Cents;
+  realNetWorthCents: Cents;
+  investmentsCents: Cents;
+  cashCents: Cents;
+  debtCents: Cents;
+  fiTargetCents: Cents;
+  coastFireRequiredCents: Cents;
+}
+
+export interface FireMilestone {
+  id: string;
+  label: string;
+  targetCents: Cents;
+  reached: boolean;
+  monthIndex: number | null;
+  yearOffset: number | null;
+  date: string | null;
+}
+
+export interface FireProjectionResult {
+  horizonYears: number;
+  realAnnualReturnPct: number;
+  nominalAnnualReturnPct: number;
+  inflationPct: number;
+  safeWithdrawalRatePct: number;
+  monthlySavingsCents: Cents;
+  annualExpensesCents: Cents;
+  fiTargetCents: Cents;
+  coastFireTargetTodayCents: Cents;
+  isCoastFireToday: boolean;
+  coastFireDate: string | null;
+  fiReached: boolean;
+  fiDate: string | null;
+  monthsToFi: number | null;
+  yearsToFi: number | null;
+  startingNetWorthCents: Cents;
+  endingRealNetWorthCents: Cents;
+  endingNominalNetWorthCents: Cents;
+  yearlyPoints: FireYearPoint[];
+  milestones: FireMilestone[];
 }
 
 export interface EmergencyRunwayMetrics {
