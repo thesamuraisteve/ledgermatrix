@@ -1,4 +1,12 @@
-import type { CategoryEnvelope, CsvColumnMapping, Transaction, TransactionType } from '../types.js';
+import type {
+  Account,
+  CategorizationRule,
+  CategoryEnvelope,
+  CsvColumnMapping,
+  Transaction,
+  TransactionType
+} from '../types.js';
+import { matchCategorizationRule } from '../engines/accounts.js';
 import { centsToInputValue, parseMoneyInput } from './money.js';
 
 /**
@@ -241,7 +249,12 @@ export function importTransactionsFromCsv(
   rows: readonly (readonly string[])[],
   mapping: CsvColumnMapping,
   envelopes: readonly CategoryEnvelope[],
-  options: { hasHeader?: boolean; fallbackCategoryId: string }
+  options: {
+    hasHeader?: boolean;
+    fallbackCategoryId: string;
+    rules?: readonly CategorizationRule[];
+    defaultAccountId?: string;
+  }
 ): CsvImportResult {
   const startRow = options.hasHeader !== false ? 1 : 0;
   const transactions: Transaction[] = [];
@@ -293,13 +306,25 @@ export function importTransactionsFromCsv(
     }
 
     let categoryId = options.fallbackCategoryId;
+    let matchedExplicitCategory = false;
     if (mapping.categoryCol >= 0) {
       const rawCat = (row[mapping.categoryCol] ?? '').trim();
       const lowerCat = rawCat.toLowerCase();
       if (envelopeById.has(rawCat)) {
         categoryId = rawCat;
+        matchedExplicitCategory = true;
       } else if (envelopeByName.has(lowerCat)) {
         categoryId = envelopeByName.get(lowerCat)!;
+        matchedExplicitCategory = true;
+      }
+    }
+
+    let accountId = options.defaultAccountId;
+    if (!matchedExplicitCategory && type === 'expense' && options.rules && options.rules.length > 0) {
+      const ruleHit = matchCategorizationRule(description, options.rules, envelopes);
+      if (ruleHit) {
+        categoryId = ruleHit.categoryId;
+        if (ruleHit.accountId) accountId = ruleHit.accountId;
       }
     }
 
@@ -318,6 +343,7 @@ export function importTransactionsFromCsv(
       amountCents: Math.abs(signedCents),
       type,
       categoryId: type === 'income' ? 'income' : categoryId,
+      ...(accountId ? { accountId } : {}),
       tags
     });
   }
@@ -327,10 +353,12 @@ export function importTransactionsFromCsv(
 
 export function exportTransactionsToCsv(
   transactions: readonly Transaction[],
-  envelopes: readonly CategoryEnvelope[]
+  envelopes: readonly CategoryEnvelope[],
+  accounts: readonly Account[] = []
 ): string {
   const envMap = new Map(envelopes.map((e) => [e.id, e.name]));
-  const header = ['Date', 'Description', 'Type', 'Amount', 'Category', 'Tags', 'Notes'];
+  const acctMap = new Map(accounts.map((a) => [a.id, a.name]));
+  const header = ['Date', 'Description', 'Type', 'Amount', 'Category', 'Tags', 'Notes', 'Account'];
   const rows: string[][] = [header];
 
   const sorted = [...transactions].sort((a, b) => b.date.localeCompare(a.date));
@@ -346,7 +374,8 @@ export function exportTransactionsToCsv(
       signedAmount,
       sanitizeFormulaCell(tx.type === 'income' ? 'Income' : envMap.get(tx.categoryId) ?? tx.categoryId, true),
       sanitizeFormulaCell(tx.tags.join('; '), true),
-      sanitizeFormulaCell(tx.notes ?? '', true)
+      sanitizeFormulaCell(tx.notes ?? '', true),
+      sanitizeFormulaCell(tx.accountId ? acctMap.get(tx.accountId) ?? tx.accountId : 'Checking', true)
     ]);
   }
 

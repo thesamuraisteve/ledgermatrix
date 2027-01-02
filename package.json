@@ -1,7 +1,7 @@
 {
   "name": "ledgermatrix",
-  "version": "1.0.0",
-  "description": "Local-first personal budget, envelope allocation, debt payoff simulator, and cash-flow tracker — 100% private in your browser with zero cloud lock-in.",
+  "version": "2.0.0",
+  "description": "Local-first personal budget, recurring bill radar, FIRE net-worth simulator, multi-account ledger, and Snowball vs Avalanche debt payoff command center — 100% private in your browser with zero cloud lock-in.",
   "type": "module",
   "private": false,
   "license": "MIT",
@@ -29,6 +29,7 @@
     "test": "vitest run",
     "test:watch": "vitest"
   },
+  "dependencies": {},
   "devDependencies": {
     "esbuild": "^0.25.0",
     "typescript": "^5.8.2",

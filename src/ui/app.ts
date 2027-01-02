@@ -1,8 +1,11 @@
 import type {
+  Account,
+  CategorizationRule,
   CategoryEnvelope,
   CsvColumnMapping,
   CurrencyCode,
   DebtAccount,
+  RecurringCadence,
   RecurringTemplate,
   SavingsGoal,
   TabId,
@@ -20,9 +23,25 @@ import {
 import { compareDebtStrategies } from '../core/debt.js';
 import {
   computeEmergencyRunway,
-  computeGoalProgress,
-  computeNetWorthForecast
-} from '../core/forecast.js';
+  computeFireProjection,
+  computeGoalProgress
+} from '../engines/forecast.js';
+import {
+  computeAnnualizedCents,
+  computeSubscriptionRadar,
+  countUnpostedRecurring,
+  getScheduledDaysInMonth,
+  normalizeCadence,
+  postRecurringForMonth
+} from '../engines/recurring.js';
+import {
+  ACCOUNT_TYPE_LABELS,
+  DEFAULT_ACCOUNT_ID,
+  computeAccountBalances,
+  createDefaultAccounts,
+  createDefaultCategorizationRules,
+  matchCategorizationRule
+} from '../engines/accounts.js';
 import {
   detectCsvColumnMapping,
   exportTransactionsToCsv,
@@ -35,7 +54,6 @@ import {
   isEncryptedBackup,
   parsePlainWorkspaceBackup
 } from '../core/crypto.js';
-import { countUnpostedRecurring, postRecurringForMonth } from '../core/recurring.js';
 import {
   CURRENCY_LIST,
   centsToInputValue,
@@ -48,9 +66,14 @@ import { loadWorkspace, saveWorkspace } from '../core/storage.js';
 import {
   renderCashFlowBarChart,
   renderDebtComparisonChart,
-  renderForecastLineChart,
+  renderFireProjectionChart,
   renderSpendingDonutChart
 } from '../charts/svgCharts.js';
+
+const MONTH_OPTIONS = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+];
 
 function esc(str: string): string {
   return str
@@ -76,6 +99,7 @@ function downloadTextFile(filename: string, content: string, mime = 'text/plain;
 interface FilterState {
   search: string;
   category: string;
+  account: string;
   type: 'all' | 'income' | 'expense';
   monthScope: 'active' | 'all';
   tag: string;
@@ -92,6 +116,23 @@ interface TxModalState {
   open: boolean;
   editingId: string | null;
   defaultType?: 'expense' | 'income';
+  manualCategorySelected: boolean;
+  autoMatchedHint: string | null;
+}
+
+interface CommandItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  shortcut?: string;
+  keywords: string;
+  run: () => void;
+}
+
+interface CommandPaletteState {
+  open: boolean;
+  query: string;
+  selectedIndex: number;
 }
 
 interface ToastState {
@@ -101,7 +142,7 @@ interface ToastState {
   undoSnapshot?: WorkspaceState;
 }
 
-const TOAST_DURATION_MS = 3200;
+const TOAST_DURATION_MS = 3400;
 
 export class LedgerMatrixApp {
   private root: HTMLElement;
@@ -112,12 +153,23 @@ export class LedgerMatrixApp {
   private filters: FilterState = {
     search: '',
     category: '',
+    account: '',
     type: 'all',
     monthScope: 'active',
     tag: ''
   };
   private csvWizard: CsvWizardState | null = null;
-  private txModal: TxModalState = { open: false, editingId: null };
+  private txModal: TxModalState = {
+    open: false,
+    editingId: null,
+    manualCategorySelected: false,
+    autoMatchedHint: null
+  };
+  private cmdPalette: CommandPaletteState = {
+    open: false,
+    query: '',
+    selectedIndex: 0
+  };
   private toast: ToastState | null = null;
   private toastTimer: number | null = null;
   private toastSeq = 0;
@@ -125,6 +177,7 @@ export class LedgerMatrixApp {
   constructor(root: HTMLElement) {
     this.root = root;
     this.state = loadWorkspace();
+    this.ensureV2Defaults();
     this.applyTheme();
     this.tooltipEl = document.createElement('div');
     this.tooltipEl.className = 'floating-tooltip';
@@ -136,6 +189,34 @@ export class LedgerMatrixApp {
     document.body.appendChild(this.toastEl);
     this.bindGlobalEvents();
     this.render();
+  }
+
+  private ensureV2Defaults(): void {
+    if (!this.state.accounts || this.state.accounts.length === 0) {
+      this.state.accounts = createDefaultAccounts({ zeroBalance: true });
+    }
+    if (!this.state.rules) {
+      this.state.rules = createDefaultCategorizationRules();
+    }
+    if (typeof this.state.forecast.horizonYears !== 'number') {
+      this.state.forecast.horizonYears = 20;
+    }
+    if (typeof this.state.forecast.inflationPct !== 'number') {
+      this.state.forecast.inflationPct = 2.5;
+    }
+    if (typeof this.state.forecast.safeWithdrawalRatePct !== 'number') {
+      this.state.forecast.safeWithdrawalRatePct = 4.0;
+    }
+  }
+
+  private getAccounts(): Account[] {
+    return this.state.accounts && this.state.accounts.length > 0
+      ? this.state.accounts
+      : createDefaultAccounts({ zeroBalance: true });
+  }
+
+  private getRules(): CategorizationRule[] {
+    return this.state.rules ?? [];
   }
 
   private applyTheme(): void {
@@ -179,22 +260,288 @@ export class LedgerMatrixApp {
   }
 
   private openTxModal(editingId: string | null = null, defaultType: 'expense' | 'income' = 'expense'): void {
-    this.txModal = { open: true, editingId, defaultType };
+    this.cmdPalette.open = false;
+    this.txModal = {
+      open: true,
+      editingId,
+      defaultType,
+      manualCategorySelected: editingId !== null,
+      autoMatchedHint: null
+    };
     this.render();
     window.setTimeout(() => {
-      const firstInput = this.root.querySelector<HTMLInputElement>('#modal-tx-desc');
-      firstInput?.focus();
+      this.root.querySelector<HTMLInputElement>('#modal-tx-desc')?.focus();
     }, 0);
   }
 
   private closeTxModal(): void {
     if (!this.txModal.open) return;
-    this.txModal = { open: false, editingId: null };
+    this.txModal = {
+      open: false,
+      editingId: null,
+      manualCategorySelected: false,
+      autoMatchedHint: null
+    };
     this.render();
+  }
+
+  private openCommandPalette(): void {
+    this.txModal.open = false;
+    this.cmdPalette = { open: true, query: '', selectedIndex: 0 };
+    this.render();
+    window.setTimeout(() => {
+      this.root.querySelector<HTMLInputElement>('#cmd-palette-input')?.focus();
+    }, 0);
+  }
+
+  private closeCommandPalette(): void {
+    if (!this.cmdPalette.open) return;
+    this.cmdPalette = { open: false, query: '', selectedIndex: 0 };
+    this.render();
+  }
+
+  private getCommands(): CommandItem[] {
+    const activeMonth = this.state.settings.activeMonth;
+    const unposted = countUnpostedRecurring(this.state.recurringTemplates, activeMonth);
+    const commands: CommandItem[] = [
+      {
+        id: 'cmd-add-tx',
+        title: 'Add Transaction',
+        subtitle: 'Open quick-add modal with smart keyword auto-categorization',
+        shortcut: 'N',
+        keywords: 'add new transaction expense income spend log',
+        run: () => this.openTxModal(null, 'expense')
+      },
+      {
+        id: 'cmd-log-recurring',
+        title: 'Log Recurring Bill / Subscription',
+        subtitle: 'Jump to Bills & Radar to add a monthly, biweekly, or annual bill',
+        keywords: 'recurring bill subscription netflix rent gym radar log',
+        run: () => {
+          this.activeTab = 'recurring';
+          this.closeCommandPalette();
+          window.setTimeout(() => {
+            this.root.querySelector<HTMLInputElement>('#recurring-name-input')?.focus();
+          }, 0);
+        }
+      },
+      {
+        id: 'cmd-post-due-bills',
+        title: `Post Due Bills to Ledger (${unposted} pending)`,
+        subtitle: `1-click post all active bills due in ${formatMonthLabel(activeMonth, true)}`,
+        keywords: 'post due bills recurring ledger pay',
+        run: () => {
+          this.closeCommandPalette();
+          this.postDueBills();
+        }
+      },
+      {
+        id: 'cmd-load-sample',
+        title: 'Load Sample Budget (6-Month v2.0 Dataset)',
+        subtitle: 'Populate accounts, subscriptions, debts, and FIRE trajectory',
+        keywords: 'load sample demo budget example data',
+        run: () => {
+          this.closeCommandPalette();
+          this.loadSampleWorkspace();
+        }
+      },
+      {
+        id: 'cmd-export-encrypted',
+        title: 'Export Encrypted Backup (AES-256-GCM)',
+        subtitle: 'Open Import & Backup and focus encryption passphrase',
+        keywords: 'export encrypted backup security password json',
+        run: () => {
+          this.activeTab = 'data';
+          this.closeCommandPalette();
+          window.setTimeout(() => {
+            this.root.querySelector<HTMLInputElement>('#backup-passphrase')?.focus();
+          }, 0);
+        }
+      },
+      {
+        id: 'cmd-export-csv',
+        title: 'Export Transactions CSV',
+        subtitle: 'Download all ledger transactions with accounts & categories',
+        keywords: 'export csv download spreadsheet',
+        run: () => {
+          this.closeCommandPalette();
+          const csv = exportTransactionsToCsv(
+            this.state.transactions,
+            this.state.envelopes,
+            this.getAccounts()
+          );
+          downloadTextFile(
+            `ledgermatrix-transactions-${this.state.settings.activeMonth}.csv`,
+            csv,
+            'text/csv;charset=utf-8'
+          );
+          this.showToast('Exported transactions CSV.');
+        }
+      },
+      {
+        id: 'cmd-toggle-theme',
+        title: `Switch to ${this.state.settings.theme === 'dark' ? 'Light' : 'Dark'} Mode`,
+        subtitle: 'Toggle crisp dark / light color-scheme theme',
+        keywords: 'theme dark light mode appearance',
+        run: () => {
+          this.state.settings.theme = this.state.settings.theme === 'dark' ? 'light' : 'dark';
+          this.applyTheme();
+          this.persist();
+          this.closeCommandPalette();
+        }
+      },
+      {
+        id: 'cmd-tab-fire',
+        title: 'Open FIRE & Net-Worth Simulator',
+        subtitle: 'Simulate 1-30 year Coast-FIRE, inflation, SWR & milestones',
+        keywords: 'fire forecast net worth retirement coast swr inflation',
+        run: () => {
+          this.activeTab = 'forecast';
+          this.closeCommandPalette();
+        }
+      },
+      {
+        id: 'cmd-tab-debt',
+        title: 'Open Debt Snowball vs Avalanche Simulator',
+        subtitle: 'Compare payoff dates and interest savings',
+        keywords: 'debt snowball avalanche loan credit card payoff',
+        run: () => {
+          this.activeTab = 'debt';
+          this.closeCommandPalette();
+        }
+      },
+      {
+        id: 'cmd-tab-budget',
+        title: 'Open Zero-Based Budget Envelopes',
+        subtitle: 'Allocate monthly income and configure rollovers',
+        keywords: 'budget envelope rollover allocation assign',
+        run: () => {
+          this.activeTab = 'budget';
+          this.closeCommandPalette();
+        }
+      },
+      {
+        id: 'cmd-reset-blank',
+        title: 'Reset to Blank $0.00 Workspace',
+        subtitle: 'Start fresh with undoable toast safety net',
+        keywords: 'reset blank empty clear wipe',
+        run: () => {
+          this.closeCommandPalette();
+          const snap = this.cloneState();
+          const currentTheme = this.state.settings.theme;
+          const currentCurrency = this.state.settings.currency;
+          this.state = createEmptyWorkspace(this.state.settings.activeMonth);
+          this.state.settings.theme = currentTheme;
+          this.state.settings.currency = currentCurrency;
+          this.persist();
+          this.showToast('Workspace reset to blank slate.', 'ok', snap);
+        }
+      }
+    ];
+
+    for (const cur of CURRENCY_LIST) {
+      commands.push({
+        id: `cmd-cur-${cur.code}`,
+        title: `Switch Currency to ${cur.label}`,
+        subtitle:
+          this.state.settings.currency === cur.code
+            ? 'Currently active currency'
+            : `Display all amounts in ${cur.code}`,
+        keywords: `currency switch ${cur.code.toLowerCase()} ${cur.symbol} money`,
+        run: () => {
+          this.state.settings.currency = cur.code;
+          this.persist();
+          this.closeCommandPalette();
+          this.showToast(`Switched display currency to ${cur.label}.`);
+        }
+      });
+    }
+
+    return commands;
+  }
+
+  private getFilteredCommands(): CommandItem[] {
+    const q = this.cmdPalette.query.trim().toLowerCase();
+    const all = this.getCommands();
+    if (!q) return all;
+    return all.filter(
+      (c) =>
+        c.title.toLowerCase().includes(q) ||
+        c.subtitle.toLowerCase().includes(q) ||
+        c.keywords.includes(q)
+    );
+  }
+
+  private postDueBills(): void {
+    const res = postRecurringForMonth(
+      this.state.recurringTemplates,
+      this.state.settings.activeMonth
+    );
+    if (res.createdTransactions.length === 0) {
+      this.showToast('All due recurring bills are already posted for this month.');
+      return;
+    }
+    this.state.transactions = [...res.createdTransactions, ...this.state.transactions];
+    this.state.recurringTemplates = res.updatedTemplates;
+    this.persist();
+    this.showToast(`Posted ${res.createdTransactions.length} due recurring transaction(s) to ledger.`);
+  }
+
+  private loadSampleWorkspace(): void {
+    const currentTheme = this.state.settings.theme;
+    const currentCurrency = this.state.settings.currency;
+    this.state = createRealisticDemoWorkspace(this.state.settings.activeMonth);
+    this.state.settings.theme = currentTheme;
+    this.state.settings.currency = currentCurrency;
+    this.persist();
+    this.showToast('Loaded 6-month v2.0 sample budget (accounts, subscriptions & FIRE data).');
   }
 
   private bindGlobalEvents(): void {
     window.addEventListener('keydown', (e) => {
+      // Ctrl+K or Cmd+K opens/toggles Command Palette from anywhere
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (this.cmdPalette.open) this.closeCommandPalette();
+        else this.openCommandPalette();
+        return;
+      }
+
+      if (this.cmdPalette.open) {
+        const filtered = this.getFilteredCommands();
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          this.closeCommandPalette();
+          return;
+        }
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (filtered.length > 0) {
+            this.cmdPalette.selectedIndex = (this.cmdPalette.selectedIndex + 1) % filtered.length;
+            this.renderWithFocusPreservation('cmd-palette-search', null);
+          }
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (filtered.length > 0) {
+            this.cmdPalette.selectedIndex =
+              (this.cmdPalette.selectedIndex - 1 + filtered.length) % filtered.length;
+            this.renderWithFocusPreservation('cmd-palette-search', null);
+          }
+          return;
+        }
+        if (e.key === 'Enter') {
+          const item = filtered[this.cmdPalette.selectedIndex];
+          if (item) {
+            e.preventDefault();
+            item.run();
+          }
+          return;
+        }
+        return;
+      }
+
       if (e.key === 'Escape' && this.txModal.open) {
         e.preventDefault();
         this.closeTxModal();
@@ -251,7 +598,16 @@ export class LedgerMatrixApp {
       if (!target) return;
 
       if (target.classList.contains('modal-backdrop')) {
-        this.closeTxModal();
+        if (this.cmdPalette.open) this.closeCommandPalette();
+        if (this.txModal.open) this.closeTxModal();
+        return;
+      }
+
+      const cmdItem = target.closest<HTMLElement>('[data-cmd-id]');
+      if (cmdItem) {
+        const cmdId = cmdItem.dataset.cmdId;
+        const found = this.getCommands().find((c) => c.id === cmdId);
+        if (found) found.run();
         return;
       }
 
@@ -266,6 +622,15 @@ export class LedgerMatrixApp {
       if (filterCat) {
         const catId = filterCat.dataset.filterCategory || '';
         this.filters.category = this.filters.category === catId ? '' : catId;
+        this.activeTab = 'transactions';
+        this.render();
+        return;
+      }
+
+      const filterAcct = target.closest<HTMLElement>('[data-filter-account]');
+      if (filterAcct) {
+        const acctId = filterAcct.dataset.filterAccount || '';
+        this.filters.account = this.filters.account === acctId ? '' : acctId;
         this.activeTab = 'transactions';
         this.render();
         return;
@@ -288,12 +653,17 @@ export class LedgerMatrixApp {
       const el = e.target as HTMLInputElement | HTMLSelectElement | null;
       if (!el?.dataset.bind) return;
       const liveBinds = new Set([
+        'cmd-palette-search',
+        'modal-tx-desc',
         'filter-search',
         'filter-tag',
         'extra-debt-slider',
         'forecast-savings-rate',
         'forecast-return-rate',
-        'forecast-invest-alloc'
+        'forecast-invest-alloc',
+        'forecast-horizon-years',
+        'forecast-inflation',
+        'forecast-swr'
       ]);
       if (liveBinds.has(el.dataset.bind)) {
         this.handleInputChange(el.dataset.bind, el, true);
@@ -331,6 +701,12 @@ export class LedgerMatrixApp {
   private async handleAction(action: string, el: HTMLElement): Promise<void> {
     const id = el.dataset.id || '';
     switch (action) {
+      case 'open-cmd-palette':
+        this.openCommandPalette();
+        break;
+      case 'close-cmd-palette':
+        this.closeCommandPalette();
+        break;
       case 'toggle-theme':
         this.state.settings.theme = this.state.settings.theme === 'dark' ? 'light' : 'dark';
         this.applyTheme();
@@ -340,9 +716,10 @@ export class LedgerMatrixApp {
       case 'undo-toast':
         if (this.toast?.undoSnapshot) {
           this.state = this.toast.undoSnapshot;
+          this.ensureV2Defaults();
           this.applyTheme();
           this.persist();
-          this.showToast('Restored deleted item.');
+          this.showToast('Restored previous state.');
         }
         break;
       case 'dismiss-toast':
@@ -370,16 +747,9 @@ export class LedgerMatrixApp {
         this.persist();
         this.render();
         break;
-      case 'load-demo': {
-        const currentTheme = this.state.settings.theme;
-        const currentCurrency = this.state.settings.currency;
-        this.state = createRealisticDemoWorkspace(this.state.settings.activeMonth);
-        this.state.settings.theme = currentTheme;
-        this.state.settings.currency = currentCurrency;
-        this.persist();
-        this.showToast('Loaded 6-month sample budget.');
+      case 'load-demo':
+        this.loadSampleWorkspace();
         break;
-      }
       case 'reset-blank': {
         const snap = this.cloneState();
         const currentTheme = this.state.settings.theme;
@@ -416,28 +786,55 @@ export class LedgerMatrixApp {
         this.persist();
         this.render();
         break;
-      case 'post-recurring': {
-        const res = postRecurringForMonth(
-          this.state.recurringTemplates,
-          this.state.settings.activeMonth
-        );
-        if (res.createdTransactions.length === 0) {
-          this.showToast('All active recurring items are already posted for this month.');
-          return;
-        }
-        this.state.transactions = [...res.createdTransactions, ...this.state.transactions];
-        this.state.recurringTemplates = res.updatedTemplates;
-        this.persist();
-        this.showToast(`Posted ${res.createdTransactions.length} recurring transaction(s).`);
+      case 'post-recurring':
+        this.postDueBills();
         break;
-      }
+      case 'toggle-recurring-unused':
+        this.state.recurringTemplates = this.state.recurringTemplates.map((r) =>
+          r.id === id ? { ...r, flaggedUnused: !r.flaggedUnused } : r
+        );
+        this.persist();
+        this.render();
+        break;
+      case 'toggle-recurring-active':
+        this.state.recurringTemplates = this.state.recurringTemplates.map((r) =>
+          r.id === id ? { ...r, active: !r.active } : r
+        );
+        this.persist();
+        this.render();
+        break;
       case 'delete-recurring': {
         const target = this.state.recurringTemplates.find((r) => r.id === id);
         if (!target) return;
         const snap = this.cloneState();
         this.state.recurringTemplates = this.state.recurringTemplates.filter((r) => r.id !== id);
         this.persist();
-        this.showToast(`Removed recurring template "${target.name}".`, 'ok', snap);
+        this.showToast(`Removed recurring bill "${target.name}".`, 'ok', snap);
+        break;
+      }
+      case 'toggle-rule':
+        this.state.rules = this.getRules().map((r) =>
+          r.id === id ? { ...r, enabled: !r.enabled } : r
+        );
+        this.persist();
+        this.render();
+        break;
+      case 'delete-rule': {
+        const target = this.getRules().find((r) => r.id === id);
+        if (!target) return;
+        const snap = this.cloneState();
+        this.state.rules = this.getRules().filter((r) => r.id !== id);
+        this.persist();
+        this.showToast(`Removed rule "${target.keyword}".`, 'ok', snap);
+        break;
+      }
+      case 'set-swr': {
+        const swr = Number.parseFloat(el.dataset.value || '4');
+        if (Number.isFinite(swr)) {
+          this.state.forecast.safeWithdrawalRatePct = swr;
+          this.persist();
+          this.render();
+        }
         break;
       }
       case 'delete-debt': {
@@ -459,11 +856,22 @@ export class LedgerMatrixApp {
         break;
       }
       case 'clear-filters':
-        this.filters = { search: '', category: '', type: 'all', monthScope: 'active', tag: '' };
+        this.filters = {
+          search: '',
+          category: '',
+          account: '',
+          type: 'all',
+          monthScope: 'active',
+          tag: ''
+        };
         this.render();
         break;
       case 'export-csv': {
-        const csv = exportTransactionsToCsv(this.state.transactions, this.state.envelopes);
+        const csv = exportTransactionsToCsv(
+          this.state.transactions,
+          this.state.envelopes,
+          this.getAccounts()
+        );
         downloadTextFile(
           `ledgermatrix-transactions-${this.state.settings.activeMonth}.csv`,
           csv,
@@ -510,13 +918,18 @@ export class LedgerMatrixApp {
           this.csvWizard.rows,
           this.csvWizard.mapping,
           this.state.envelopes,
-          { hasHeader: this.csvWizard.hasHeader, fallbackCategoryId: fallbackCat }
+          {
+            hasHeader: this.csvWizard.hasHeader,
+            fallbackCategoryId: fallbackCat,
+            rules: this.getRules(),
+            defaultAccountId: DEFAULT_ACCOUNT_ID
+          }
         );
         this.state.transactions = [...res.transactions, ...this.state.transactions];
         this.csvWizard = null;
         this.persist();
         this.showToast(
-          `Imported ${res.transactions.length} transactions (${res.skippedRows} skipped).`
+          `Imported ${res.transactions.length} transactions with smart rules (${res.skippedRows} skipped).`
         );
         break;
       }
@@ -536,6 +949,36 @@ export class LedgerMatrixApp {
     const caret = el instanceof HTMLInputElement && el.type !== 'range' ? el.selectionStart : null;
 
     switch (bind) {
+      case 'cmd-palette-search':
+        this.cmdPalette.query = val;
+        this.cmdPalette.selectedIndex = 0;
+        this.renderWithFocusPreservation(preserveFocus ? bind : undefined, caret);
+        return;
+      case 'modal-tx-desc': {
+        // Live auto-categorization in Quick-Add modal without re-rendering the whole form
+        if (this.txModal.manualCategorySelected) return;
+        const match = matchCategorizationRule(val, this.getRules(), this.state.envelopes);
+        const hintEl = this.root.querySelector<HTMLElement>('#modal-rule-hint');
+        const catSelect = this.root.querySelector<HTMLSelectElement>('#modal-tx-category');
+        const acctSelect = this.root.querySelector<HTMLSelectElement>('#modal-tx-account');
+        if (match) {
+          const envName =
+            this.state.envelopes.find((e) => e.id === match.categoryId)?.name || match.categoryId;
+          if (catSelect) catSelect.value = match.categoryId;
+          if (acctSelect && match.accountId) acctSelect.value = match.accountId;
+          if (hintEl) {
+            hintEl.textContent = `Auto-rule matched "${match.matchedTerm}" → ${envName}`;
+            hintEl.classList.add('is-visible');
+          }
+        } else if (hintEl) {
+          hintEl.textContent = '';
+          hintEl.classList.remove('is-visible');
+        }
+        return;
+      }
+      case 'modal-tx-category':
+        this.txModal.manualCategorySelected = true;
+        return;
       case 'currency-select':
         this.state.settings.currency = val as CurrencyCode;
         this.persist();
@@ -547,6 +990,10 @@ export class LedgerMatrixApp {
         return;
       case 'filter-category':
         this.filters.category = val;
+        this.render();
+        return;
+      case 'filter-account':
+        this.filters.account = val;
         this.render();
         return;
       case 'filter-type':
@@ -595,6 +1042,21 @@ export class LedgerMatrixApp {
         return;
       case 'forecast-invest-alloc':
         this.state.forecast.investmentAllocationPct = Number(val);
+        this.persist();
+        this.renderWithFocusPreservation(preserveFocus ? bind : undefined, null);
+        return;
+      case 'forecast-horizon-years':
+        this.state.forecast.horizonYears = Math.max(1, Math.min(30, Number(val) || 20));
+        this.persist();
+        this.renderWithFocusPreservation(preserveFocus ? bind : undefined, null);
+        return;
+      case 'forecast-inflation':
+        this.state.forecast.inflationPct = Math.max(0, Math.min(10, Number(val) || 0));
+        this.persist();
+        this.renderWithFocusPreservation(preserveFocus ? bind : undefined, null);
+        return;
+      case 'forecast-swr':
+        this.state.forecast.safeWithdrawalRatePct = Math.max(2.5, Math.min(6, Number(val) || 4));
         this.persist();
         this.renderWithFocusPreservation(preserveFocus ? bind : undefined, null);
         return;
@@ -647,16 +1109,27 @@ export class LedgerMatrixApp {
       }
       const type = str('type') === 'income' ? 'income' : 'expense';
       const editingId = str('editingId');
+      const description = str('description') || 'Untitled Transaction';
+      let categoryId = str('categoryId') || this.state.envelopes[0]?.id || 'groceries';
+      let accountId = str('accountId') || DEFAULT_ACCOUNT_ID;
+
+      // Apply smart rule if adding a new expense and user didn't manually override category
+      if (!editingId && type === 'expense' && !this.txModal.manualCategorySelected) {
+        const hit = matchCategorizationRule(description, this.getRules(), this.state.envelopes);
+        if (hit) {
+          categoryId = hit.categoryId;
+          if (hit.accountId && !str('accountId')) accountId = hit.accountId;
+        }
+      }
+
       const payload: Transaction = {
         id: editingId || `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         date: str('date') || `${this.state.settings.activeMonth}-15`,
-        description: str('description') || 'Untitled Transaction',
+        description,
         amountCents,
         type,
-        categoryId:
-          type === 'income'
-            ? 'income'
-            : str('categoryId') || this.state.envelopes[0]?.id || 'groceries',
+        categoryId: type === 'income' ? 'income' : categoryId,
+        accountId,
         tags: str('tags')
           .split(',')
           .map((t) => t.trim())
@@ -672,10 +1145,33 @@ export class LedgerMatrixApp {
         this.state.transactions = [payload, ...this.state.transactions];
       }
 
-      this.txModal = { open: false, editingId: null };
+      this.txModal = {
+        open: false,
+        editingId: null,
+        manualCategorySelected: false,
+        autoMatchedHint: null
+      };
       this.persist();
       form.reset();
       this.showToast(editingId ? 'Transaction updated.' : 'Transaction added.');
+      return;
+    }
+
+    if (formName === 'add-rule') {
+      const keyword = str('keyword');
+      const categoryId = str('categoryId');
+      if (!keyword || !categoryId) return;
+      const rule: CategorizationRule = {
+        id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        keyword,
+        categoryId,
+        accountId: str('accountId') || undefined,
+        enabled: true
+      };
+      this.state.rules = [rule, ...this.getRules()];
+      this.persist();
+      form.reset();
+      this.showToast(`Added smart rule "${keyword}".`);
       return;
     }
 
@@ -702,6 +1198,10 @@ export class LedgerMatrixApp {
       const amountCents = Math.abs(parseMoneyInput(str('amount')));
       if (!name || amountCents <= 0) return;
       const type = str('type') === 'income' ? 'income' : 'expense';
+      const cadenceRaw = str('cadence') as RecurringCadence;
+      const cadence = normalizeCadence(cadenceRaw);
+      const annualMonth = Math.max(1, Math.min(12, Number(str('annualMonth')) || 1));
+      const isSubscription = fd.get('isSubscription') === 'on';
       const tpl: RecurringTemplate = {
         id: `rec_${Date.now()}`,
         name,
@@ -709,18 +1209,20 @@ export class LedgerMatrixApp {
         type,
         categoryId:
           type === 'income' ? 'income' : str('categoryId') || this.state.envelopes[0]?.id || 'housing',
+        cadence,
         dayOfMonth: Math.max(1, Math.min(28, Number(str('day')) || 1)),
-        tags: str('tags')
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean),
+        annualMonth: cadence === 'annual' ? annualMonth : undefined,
+        accountId: str('accountId') || DEFAULT_ACCOUNT_ID,
+        isSubscription: type === 'expense' && isSubscription,
+        flaggedUnused: false,
+        tags: isSubscription ? ['subscriptions'] : [],
         active: true,
         postedMonths: []
       };
       this.state.recurringTemplates = [...this.state.recurringTemplates, tpl];
       this.persist();
       form.reset();
-      this.showToast(`Added recurring template "${name}".`);
+      this.showToast(`Added ${cadence} recurring bill "${name}".`);
       return;
     }
 
@@ -799,6 +1301,7 @@ export class LedgerMatrixApp {
         restored = parsePlainWorkspaceBackup(text);
       }
       this.state = restored;
+      this.ensureV2Defaults();
       this.applyTheme();
       this.persist();
       this.showToast('Workspace restored from backup.');
@@ -816,13 +1319,19 @@ export class LedgerMatrixApp {
       this.state.envelopes,
       this.state.transactions
     );
+    const unpostedBills = countUnpostedRecurring(this.state.recurringTemplates, activeMonth);
 
-    const tabs: Array<{ id: TabId; label: string }> = [
+    const tabs: Array<{ id: TabId; label: string; badge?: string }> = [
       { id: 'overview', label: 'Overview' },
       { id: 'budget', label: 'Budget Envelopes' },
       { id: 'transactions', label: `Transactions (${this.state.transactions.length})` },
+      {
+        id: 'recurring',
+        label: 'Bills & Radar',
+        badge: unpostedBills > 0 ? String(unpostedBills) : undefined
+      },
       { id: 'debt', label: 'Debt Simulator' },
-      { id: 'forecast', label: 'Forecast & Goals' },
+      { id: 'forecast', label: 'FIRE & Forecast' },
       { id: 'data', label: 'Import & Backup' }
     ];
 
@@ -830,6 +1339,7 @@ export class LedgerMatrixApp {
     if (this.activeTab === 'overview') tabBody = this.renderOverviewTab(snapshot);
     else if (this.activeTab === 'budget') tabBody = this.renderBudgetTab(snapshot);
     else if (this.activeTab === 'transactions') tabBody = this.renderTransactionsTab();
+    else if (this.activeTab === 'recurring') tabBody = this.renderRecurringTab();
     else if (this.activeTab === 'debt') tabBody = this.renderDebtTab();
     else if (this.activeTab === 'forecast') tabBody = this.renderForecastTab(snapshot);
     else if (this.activeTab === 'data') tabBody = this.renderDataTab();
@@ -840,8 +1350,8 @@ export class LedgerMatrixApp {
           <div class="brand">
             <div class="brand-mark">LM</div>
             <div>
-              <div class="brand-title">LedgerMatrix</div>
-              <span class="brand-sub">100% Local-First Personal Finance</span>
+              <div class="brand-title">LedgerMatrix <span class="version-pill">v2.0</span></div>
+              <span class="brand-sub">100% Local-First Personal Finance Command Center</span>
             </div>
           </div>
           <div class="topbar-controls">
@@ -855,6 +1365,9 @@ export class LedgerMatrixApp {
                 (c) => `<option value="${c.code}" ${c.code === currency ? 'selected' : ''}>${esc(c.label)}</option>`
               ).join('')}
             </select>
+            <button type="button" class="btn btn-sm cmd-trigger-btn" data-action="open-cmd-palette" title="Command Palette (Ctrl+K)">
+              Actions <kbd>Ctrl+K</kbd>
+            </button>
             <button type="button" class="btn btn-sm" data-action="toggle-theme" title="Toggle Dark/Light Theme">
               ${theme === 'dark' ? '&#9728; Light' : '&#9790; Dark'}
             </button>
@@ -867,7 +1380,10 @@ export class LedgerMatrixApp {
           ${tabs
             .map(
               (t) =>
-                `<button type="button" class="nav-tab ${this.activeTab === t.id ? 'is-active' : ''}" data-tab="${t.id}">${esc(t.label)}</button>`
+                `<button type="button" class="nav-tab ${this.activeTab === t.id ? 'is-active' : ''}" data-tab="${t.id}">
+                  <span>${esc(t.label)}</span>
+                  ${t.badge ? `<span class="nav-pill-badge">${esc(t.badge)}</span>` : ''}
+                </button>`
             )
             .join('')}
         </nav>
@@ -878,9 +1394,10 @@ export class LedgerMatrixApp {
       </main>
 
       ${this.txModal.open ? this.renderTxModal() : ''}
+      ${this.cmdPalette.open ? this.renderCommandPalette() : ''}
 
       <footer class="footer">
-        LedgerMatrix &bull; Press <kbd>N</kbd> to add a transaction, <kbd>/</kbd> to search &bull; 100% Private In-Browser Storage (${esc(currency)})
+        LedgerMatrix v2.0 &bull; Press <kbd>Ctrl+K</kbd> for Quick Actions, <kbd>N</kbd> to add a transaction, <kbd>/</kbd> to search &bull; 100% Private Local Storage (${esc(currency)})
       </footer>
     `;
   }
@@ -905,12 +1422,68 @@ export class LedgerMatrixApp {
     `;
   }
 
+  private renderCommandPalette(): string {
+    const filtered = this.getFilteredCommands();
+    const activeIdx = Math.min(this.cmdPalette.selectedIndex, Math.max(0, filtered.length - 1));
+
+    return `
+      <div class="modal-backdrop cmd-backdrop" role="dialog" aria-modal="true" aria-label="Command Palette">
+        <div class="cmd-panel">
+          <div class="cmd-search-row">
+            <span class="cmd-search-icon" aria-hidden="true">&#8984;</span>
+            <input
+              id="cmd-palette-input"
+              class="cmd-search-input"
+              data-bind="cmd-palette-search"
+              value="${esc(this.cmdPalette.query)}"
+              placeholder="Type a command... (Add Transaction, Recurring Bill, Switch Currency, Backup)"
+              autocomplete="off"
+            />
+            <kbd>Esc</kbd>
+          </div>
+          <div class="cmd-list" role="listbox">
+            ${
+              filtered.length === 0
+                ? `<div class="cmd-empty">No matching actions for "${esc(this.cmdPalette.query)}".</div>`
+                : filtered
+                    .map(
+                      (cmd, idx) => `
+                        <button
+                          type="button"
+                          class="cmd-item ${idx === activeIdx ? 'is-selected' : ''}"
+                          data-cmd-id="${esc(cmd.id)}"
+                          role="option"
+                          aria-selected="${idx === activeIdx ? 'true' : 'false'}"
+                        >
+                          <div class="cmd-item-copy">
+                            <strong>${esc(cmd.title)}</strong>
+                            <span>${esc(cmd.subtitle)}</span>
+                          </div>
+                          ${cmd.shortcut ? `<kbd>${esc(cmd.shortcut)}</kbd>` : '<span class="cmd-enter">&#8629;</span>'}
+                        </button>
+                      `
+                    )
+                    .join('')
+            }
+          </div>
+          <div class="cmd-footer">
+            <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> Navigate</span>
+            <span><kbd>Enter</kbd> Run</span>
+            <span><kbd>Esc</kbd> Close</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private renderTxModal(): string {
     const editingTx = this.txModal.editingId
       ? this.state.transactions.find((t) => t.id === this.txModal.editingId) || null
       : null;
     const defaultDate = editingTx?.date || `${this.state.settings.activeMonth}-15`;
     const selectedType = editingTx?.type ?? this.txModal.defaultType ?? 'expense';
+    const accounts = this.getAccounts();
+    const selectedAccountId = editingTx?.accountId || accounts[0]?.id || DEFAULT_ACCOUNT_ID;
 
     return `
       <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="${editingTx ? 'Edit Transaction' : 'Quick-Add Transaction'}">
@@ -918,16 +1491,24 @@ export class LedgerMatrixApp {
           <div class="modal-header">
             <div>
               <h2 class="card-title">${editingTx ? 'Edit Transaction' : 'Quick-Add Transaction'}</h2>
-              <p class="card-subtitle">Press Esc to close anytime</p>
+              <p class="card-subtitle">Smart keyword rules auto-select categories as you type &bull; Esc to close</p>
             </div>
             <button type="button" class="btn btn-ghost btn-sm" data-action="close-tx-modal">&times;</button>
           </div>
           <form data-form="modal-tx">
             <input type="hidden" name="editingId" value="${esc(editingTx?.id || '')}" />
             <div class="form-grid">
-              <div class="field" style="grid-column:1 / -1;">
+              <div class="field field-full">
                 <label for="modal-tx-desc">Description / Merchant</label>
-                <input id="modal-tx-desc" name="description" value="${esc(editingTx?.description || '')}" placeholder="Trader Joe's, Rent, Bi-Weekly Salary..." required />
+                <input
+                  id="modal-tx-desc"
+                  name="description"
+                  data-bind="modal-tx-desc"
+                  value="${esc(editingTx?.description || '')}"
+                  placeholder="Uber airport ride, Woolworths, Trader Joe's, Rent..."
+                  required
+                />
+                <div id="modal-rule-hint" class="rule-hint"></div>
               </div>
               <div class="field">
                 <label>Amount</label>
@@ -945,8 +1526,19 @@ export class LedgerMatrixApp {
                 <input name="date" type="date" value="${esc(defaultDate)}" required />
               </div>
               <div class="field">
+                <label>Account</label>
+                <select id="modal-tx-account" name="accountId">
+                  ${accounts
+                    .map(
+                      (a) =>
+                        `<option value="${esc(a.id)}" ${selectedAccountId === a.id ? 'selected' : ''}>${esc(a.name)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
+              <div class="field field-full">
                 <label>Envelope Category</label>
-                <select name="categoryId">
+                <select id="modal-tx-category" name="categoryId" data-bind="modal-tx-category">
                   ${this.state.envelopes
                     .map(
                       (e) =>
@@ -955,11 +1547,11 @@ export class LedgerMatrixApp {
                     .join('')}
                 </select>
               </div>
-              <div class="field" style="grid-column:1 / -1;">
+              <div class="field field-full">
                 <label>Tags (comma-separated)</label>
                 <input name="tags" value="${esc(editingTx?.tags.join(', ') || '')}" placeholder="groceries, recurring, work" />
               </div>
-              <div class="field" style="grid-column:1 / -1;">
+              <div class="field field-full">
                 <label>Notes (optional)</label>
                 <input name="notes" value="${esc(editingTx?.notes || '')}" placeholder="Optional memo..." />
               </div>
@@ -978,11 +1570,18 @@ export class LedgerMatrixApp {
     const currency = this.state.settings.currency;
     const activeMonth = this.state.settings.activeMonth;
     const isEmpty = this.state.transactions.length === 0;
+    const accounts = this.getAccounts();
+    const accountSummaries = computeAccountBalances(accounts, this.state.transactions);
     const cashFlowSeries = computeCashFlowSeries(this.state.transactions, activeMonth, 6);
     const spendingSlices = computeSpendingBreakdown(
       activeMonth,
       this.state.envelopes,
       this.state.transactions
+    );
+    const radar = computeSubscriptionRadar(
+      this.state.recurringTemplates,
+      activeMonth,
+      this.state.forecast.annualReturnPct
     );
     const totalDebtCents = sumCents(this.state.debts.map((d) => d.balanceCents));
     const totalAssetsCents =
@@ -1031,15 +1630,15 @@ export class LedgerMatrixApp {
       ? `
         <section class="onboarding-hero">
           <div class="onboarding-copy">
-            <span class="onboarding-eyebrow">100% Private &bull; Runs Entirely in Your Browser</span>
+            <span class="onboarding-eyebrow">v2.0 &bull; 100% Private &bull; Runs Entirely in Your Browser</span>
             <h1>Welcome to LedgerMatrix</h1>
             <p>
-              Your data stays 100% in your browser — no bank logins, no cloud accounts, zero tracking.
-              Load a realistic 6-month sample budget to explore every chart, or add your first income transaction.
+              Starts completely clean at <strong>${esc(formatMoney(0, currency))}</strong> — zero cloud accounts, zero bank logins.
+              Load the 6-month v2.0 sample budget to explore multi-account rollups, Subscription Radar, and the 30-year FIRE simulator, or press <kbd>Ctrl+K</kbd> anytime.
             </p>
           </div>
           <div class="onboarding-actions">
-            <button type="button" class="btn btn-primary btn-lg" data-action="load-demo">Load 6-Month Sample Budget</button>
+            <button type="button" class="btn btn-primary btn-lg" data-action="load-demo">Load Sample Budget</button>
             <button type="button" class="btn btn-lg" data-action="open-tx-modal-income">+ Add First Income</button>
             <button type="button" class="btn btn-lg" data-tab="data">Import Bank CSV</button>
           </div>
@@ -1092,12 +1691,49 @@ export class LedgerMatrixApp {
         </div>
       </section>
 
+      <section class="account-strip" aria-label="Account Balances">
+        ${accountSummaries
+          .map(
+            (s) => `
+              <button type="button" class="account-chip-card" data-filter-account="${esc(s.account.id)}" title="Click to filter transactions for ${esc(s.account.name)}">
+                <div class="account-chip-top">
+                  <span class="account-chip-name"><i class="dot" style="background:${esc(s.account.color)}"></i>${esc(s.account.name)}</span>
+                  <span class="account-chip-type">${esc(ACCOUNT_TYPE_LABELS[s.account.type])}</span>
+                </div>
+                <div class="account-chip-bal tabular ${s.balanceCents < 0 ? 'text-rose' : s.balanceCents > 0 ? 'text-emerald' : ''}">
+                  ${esc(formatMoney(s.balanceCents, currency))}
+                </div>
+                <div class="account-chip-meta">${s.transactionCount} transaction${s.transactionCount === 1 ? '' : 's'}</div>
+              </button>
+            `
+          )
+          .join('')}
+      </section>
+
+      ${
+        radar.dueUnpostedCount > 0
+          ? `
+            <section class="radar-alert-banner">
+              <div class="radar-alert-copy">
+                <span class="badge badge-warning">Bills Radar</span>
+                <strong>${radar.dueUnpostedCount} recurring bill${radar.dueUnpostedCount === 1 ? '' : 's'} due in ${esc(formatMonthLabel(activeMonth, true))} (${esc(formatMoney(radar.dueUnpostedTotalCents, currency))})</strong>
+                <span class="text-muted">Annual recurring burn: ${esc(formatMoney(radar.totalAnnualBurnCents, currency))}/yr</span>
+              </div>
+              <div class="radar-alert-actions">
+                <button type="button" class="btn btn-primary btn-sm" data-action="post-recurring">Post Due Bills to Ledger</button>
+                <button type="button" class="btn btn-sm" data-tab="recurring">Open Bills &amp; Radar</button>
+              </div>
+            </section>
+          `
+          : ''
+      }
+
       <section class="two-col-grid">
         <div class="card">
           <div class="card-header">
             <div>
               <h2 class="card-title">6-Month Cash Flow</h2>
-              <p class="card-subtitle">Income vs Expenses & Net Savings trajectory</p>
+              <p class="card-subtitle">Income vs Expenses &amp; Net Savings trajectory</p>
             </div>
           </div>
           ${renderCashFlowBarChart(cashFlowSeries, currency)}
@@ -1130,7 +1766,7 @@ export class LedgerMatrixApp {
           </div>
           ${
             !hasEnvelopeAllocations
-              ? `<div class="chart-empty">Set your monthly envelope targets in <strong>Budget Envelopes</strong> or load the 6-month sample budget.</div>`
+              ? `<div class="chart-empty">Set your monthly envelope targets in <strong>Budget Envelopes</strong> or load the sample budget.</div>`
               : `
                 <div class="envelope-list">
                   ${snapshot.envelopeSummaries
@@ -1173,6 +1809,7 @@ export class LedgerMatrixApp {
   private renderMiniTransactionsTable(activeMonth: string): string {
     const currency = this.state.settings.currency;
     const envMap = new Map(this.state.envelopes.map((e) => [e.id, e]));
+    const acctMap = new Map(this.getAccounts().map((a) => [a.id, a]));
     const recent = this.state.transactions
       .filter((t) => getMonthFromDate(t.date) === activeMonth)
       .sort((a, b) => b.date.localeCompare(a.date))
@@ -1189,12 +1826,13 @@ export class LedgerMatrixApp {
             ${recent
               .map((tx) => {
                 const env = envMap.get(tx.categoryId);
+                const acct = acctMap.get(tx.accountId || DEFAULT_ACCOUNT_ID);
                 return `
                   <tr>
                     <td class="tabular text-muted" style="white-space:nowrap">${esc(tx.date)}</td>
                     <td>
                       <div style="font-weight:600">${esc(tx.description)}</div>
-                      <small class="text-muted">${esc(tx.type === 'income' ? 'Income' : env?.name || tx.categoryId)}</small>
+                      <small class="text-muted">${esc(tx.type === 'income' ? 'Income' : env?.name || tx.categoryId)} &bull; ${esc(acct?.name || 'Checking')}</small>
                     </td>
                     <td class="tabular" style="text-align:right;font-weight:700">
                       <span class="${tx.type === 'income' ? 'text-emerald' : ''}">
@@ -1234,10 +1872,10 @@ export class LedgerMatrixApp {
           <div class="budget-hero-actions">
             ${
               unposted > 0
-                ? `<button type="button" class="btn btn-primary" data-action="post-recurring">Post ${unposted} Recurring Bill${unposted === 1 ? '' : 's'}</button>`
+                ? `<button type="button" class="btn btn-primary" data-action="post-recurring">Post ${unposted} Due Bill${unposted === 1 ? '' : 's'}</button>`
                 : this.state.recurringTemplates.length > 0
                   ? `<span class="badge badge-healthy">All Recurring Posted</span>`
-                  : `<button type="button" class="btn btn-sm" data-tab="transactions">Set Up Recurring Bills</button>`
+                  : `<button type="button" class="btn btn-sm" data-tab="recurring">Set Up Bills &amp; Radar</button>`
             }
           </div>
         </div>
@@ -1356,7 +1994,10 @@ export class LedgerMatrixApp {
   private renderTransactionsTab(): string {
     const currency = this.state.settings.currency;
     const activeMonth = this.state.settings.activeMonth;
+    const accounts = this.getAccounts();
+    const rules = this.getRules();
     const envMap = new Map(this.state.envelopes.map((e) => [e.id, e]));
+    const acctMap = new Map(accounts.map((a) => [a.id, a]));
 
     const filtered = this.state.transactions
       .filter((tx) => {
@@ -1365,6 +2006,10 @@ export class LedgerMatrixApp {
         }
         if (this.filters.type !== 'all' && tx.type !== this.filters.type) return false;
         if (this.filters.category && tx.categoryId !== this.filters.category) return false;
+        if (this.filters.account) {
+          const txAcct = tx.accountId || DEFAULT_ACCOUNT_ID;
+          if (txAcct !== this.filters.account) return false;
+        }
         if (
           this.filters.tag &&
           !tx.tags.some((t) => t.toLowerCase().includes(this.filters.tag.toLowerCase()))
@@ -1374,9 +2019,11 @@ export class LedgerMatrixApp {
         if (this.filters.search) {
           const q = this.filters.search.toLowerCase();
           const catName = envMap.get(tx.categoryId)?.name.toLowerCase() || '';
+          const acctName = acctMap.get(tx.accountId || DEFAULT_ACCOUNT_ID)?.name.toLowerCase() || '';
           const match =
             tx.description.toLowerCase().includes(q) ||
             catName.includes(q) ||
+            acctName.includes(q) ||
             tx.tags.some((t) => t.toLowerCase().includes(q));
           if (!match) return false;
         }
@@ -1384,14 +2031,12 @@ export class LedgerMatrixApp {
       })
       .sort((a, b) => b.date.localeCompare(a.date));
 
-    const unposted = countUnpostedRecurring(this.state.recurringTemplates, activeMonth);
-
     return `
       <div class="card" style="margin-bottom:20px;">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Transaction Ledger</h2>
-            <p class="card-subtitle">Showing ${filtered.length} matching transaction(s)</p>
+            <h2 class="card-title">Multi-Account Transaction Ledger</h2>
+            <p class="card-subtitle">Showing ${filtered.length} matching transaction(s) across Checking, Savings, Credit Card &amp; Investment</p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" data-action="open-tx-modal">+ Quick Add <kbd>N</kbd></button>
@@ -1400,8 +2045,17 @@ export class LedgerMatrixApp {
         </div>
 
         <div class="filter-bar">
-          <input placeholder="Search merchant, category, tag... (/)" value="${esc(this.filters.search)}" data-bind="filter-search" />
-          <select data-bind="filter-category">
+          <input placeholder="Search merchant, account, category... (/)" value="${esc(this.filters.search)}" data-bind="filter-search" />
+          <select data-bind="filter-account" aria-label="Filter by account">
+            <option value="">All Accounts</option>
+            ${accounts
+              .map(
+                (a) =>
+                  `<option value="${esc(a.id)}" ${this.filters.account === a.id ? 'selected' : ''}>${esc(a.name)}</option>`
+              )
+              .join('')}
+          </select>
+          <select data-bind="filter-category" aria-label="Filter by category">
             <option value="">All Categories</option>
             <option value="income" ${this.filters.category === 'income' ? 'selected' : ''}>Income</option>
             ${this.state.envelopes
@@ -1411,16 +2065,15 @@ export class LedgerMatrixApp {
               )
               .join('')}
           </select>
-          <select data-bind="filter-type">
+          <select data-bind="filter-type" aria-label="Filter by type">
             <option value="all" ${this.filters.type === 'all' ? 'selected' : ''}>All Types</option>
             <option value="expense" ${this.filters.type === 'expense' ? 'selected' : ''}>Expenses Only</option>
             <option value="income" ${this.filters.type === 'income' ? 'selected' : ''}>Income Only</option>
           </select>
-          <select data-bind="filter-scope">
+          <select data-bind="filter-scope" aria-label="Filter by month scope">
             <option value="active" ${this.filters.monthScope === 'active' ? 'selected' : ''}>Active Month (${esc(formatMonthLabel(activeMonth, true))})</option>
             <option value="all" ${this.filters.monthScope === 'all' ? 'selected' : ''}>All Months</option>
           </select>
-          <input placeholder="Filter tag..." value="${esc(this.filters.tag)}" data-bind="filter-tag" />
         </div>
 
         ${
@@ -1433,6 +2086,7 @@ export class LedgerMatrixApp {
                     <tr>
                       <th>Date</th>
                       <th>Description</th>
+                      <th>Account</th>
                       <th>Category</th>
                       <th>Tags</th>
                       <th style="text-align:right">Amount</th>
@@ -1443,10 +2097,16 @@ export class LedgerMatrixApp {
                     ${filtered
                       .map((tx) => {
                         const env = envMap.get(tx.categoryId);
+                        const acct = acctMap.get(tx.accountId || DEFAULT_ACCOUNT_ID);
                         return `
                           <tr>
                             <td class="tabular text-muted" style="white-space:nowrap">${esc(tx.date)}</td>
                             <td style="font-weight:600">${esc(tx.description)}</td>
+                            <td>
+                              <span class="account-pill">
+                                <i class="dot" style="background:${esc(acct?.color || '#38bdf8')}"></i>${esc(acct?.name || 'Checking')}
+                              </span>
+                            </td>
                             <td>
                               ${
                                 tx.type === 'income'
@@ -1480,41 +2140,45 @@ export class LedgerMatrixApp {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Recurring Bills & Income Templates</h2>
-            <p class="card-subtitle">Post recurring monthly templates with a single click (duplicate-protected per month).</p>
+            <h2 class="card-title">Smart Auto-Categorization Keyword Rules</h2>
+            <p class="card-subtitle">Automatically assign categories &amp; accounts when adding transactions or importing bank CSVs (use <code>/</code> for multiple aliases).</p>
           </div>
-          <button type="button" class="btn btn-primary btn-sm" data-action="post-recurring">
-            Post Recurring for ${esc(formatMonthLabel(activeMonth, true))} (${unposted} pending)
-          </button>
+          <span class="badge badge-healthy">${rules.filter((r) => r.enabled).length} Active Rule(s)</span>
         </div>
 
         ${
-          this.state.recurringTemplates.length > 0
+          rules.length > 0
             ? `
               <div class="table-wrap" style="margin-bottom:16px;">
                 <table class="data-table">
                   <thead>
                     <tr>
-                      <th>Template</th>
-                      <th>Day</th>
-                      <th>Type / Category</th>
-                      <th style="text-align:right">Amount</th>
-                      <th>Status (${esc(activeMonth)})</th>
-                      <th style="text-align:right">Action</th>
+                      <th>Keyword Match</th>
+                      <th>Target Envelope</th>
+                      <th>Default Account</th>
+                      <th>Status</th>
+                      <th style="text-align:right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    ${this.state.recurringTemplates
+                    ${rules
                       .map((r) => {
-                        const posted = r.postedMonths.includes(activeMonth);
+                        const env = envMap.get(r.categoryId);
+                        const acct = r.accountId ? acctMap.get(r.accountId) : null;
                         return `
                           <tr>
-                            <td style="font-weight:600">${esc(r.name)}</td>
-                            <td class="tabular">Day ${r.dayOfMonth}</td>
-                            <td>${esc(r.type === 'income' ? 'Income' : envMap.get(r.categoryId)?.name || r.categoryId)}</td>
-                            <td class="tabular" style="text-align:right;font-weight:700">${esc(formatMoney(r.amountCents, currency))}</td>
-                            <td><span class="badge ${posted ? 'badge-healthy' : 'badge-warning'}">${posted ? 'Posted' : 'Pending'}</span></td>
-                            <td style="text-align:right"><button type="button" class="btn btn-danger btn-sm" data-action="delete-recurring" data-id="${esc(r.id)}">Remove</button></td>
+                            <td><code class="keyword-pill">${esc(r.keyword)}</code></td>
+                            <td><i class="dot" style="background:${esc(env?.color || '#64748b')}"></i>${esc(env?.name || r.categoryId)}</td>
+                            <td class="text-muted">${esc(acct?.name || 'Any')}</td>
+                            <td>
+                              <span class="badge ${r.enabled ? 'badge-healthy' : 'badge-neutral'}">${r.enabled ? 'Active' : 'Paused'}</span>
+                            </td>
+                            <td style="text-align:right">
+                              <div class="row-actions">
+                                <button type="button" class="btn btn-sm" data-action="toggle-rule" data-id="${esc(r.id)}">${r.enabled ? 'Pause' : 'Enable'}</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-action="delete-rule" data-id="${esc(r.id)}">Remove</button>
+                              </div>
+                            </td>
                           </tr>
                         `;
                       })
@@ -1526,9 +2190,229 @@ export class LedgerMatrixApp {
             : ''
         }
 
+        <form data-form="add-rule" class="form-grid">
+          <div class="field">
+            <label>Keyword(s) — separate with /</label>
+            <input name="keyword" placeholder="e.g. uber / lyft or woolworths / trader joes" required />
+          </div>
+          <div class="field">
+            <label>Auto-Assign Envelope</label>
+            <select name="categoryId">
+              ${this.state.envelopes.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Default Account (Optional)</label>
+            <select name="accountId">
+              <option value="">Keep Selected Account</option>
+              ${accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Add Smart Rule</button>
+          </div>
+        </form>
+      </div>
+    `;
+  }
+
+  private renderRecurringTab(): string {
+    const currency = this.state.settings.currency;
+    const activeMonth = this.state.settings.activeMonth;
+    const accounts = this.getAccounts();
+    const envMap = new Map(this.state.envelopes.map((e) => [e.id, e]));
+    const acctMap = new Map(accounts.map((a) => [a.id, a]));
+    const radar = computeSubscriptionRadar(
+      this.state.recurringTemplates,
+      activeMonth,
+      this.state.forecast.annualReturnPct
+    );
+    const activeMonthNum = Number.parseInt(activeMonth.split('-')[1] || '1', 10) || 1;
+
+    return `
+      <section class="kpi-grid">
+        <div class="card kpi-card">
+          <div class="kpi-label">Annual Recurring Burn</div>
+          <div class="kpi-value tabular">${esc(formatMoney(radar.totalAnnualBurnCents, currency))}<span class="kpi-unit">/yr</span></div>
+          <div class="kpi-meta">${esc(formatMoney(radar.monthlyEquivalentBurnCents, currency))}/mo avg across ${radar.activeBillCount} active bill(s)</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Subscriptions Radar</div>
+          <div class="kpi-value tabular text-cyan">${esc(formatMoney(radar.subscriptionAnnualBurnCents, currency))}<span class="kpi-unit">/yr</span></div>
+          <div class="kpi-meta">${radar.subscriptionCount} active subscription(s) &bull; ${esc(formatMoney(radar.subscriptionMonthlyBurnCents, currency))}/mo</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Due in ${esc(formatMonthLabel(activeMonth, true))}</div>
+          <div class="kpi-value tabular ${radar.dueUnpostedCount > 0 ? 'text-amber' : 'text-emerald'}">${radar.dueUnpostedCount} Pending</div>
+          <div class="kpi-meta">${
+            radar.dueUnpostedCount > 0
+              ? `${esc(formatMoney(radar.dueUnpostedTotalCents, currency))} unposted bill total`
+              : 'All due bills posted to ledger'
+          }</div>
+        </div>
+        <div class="card kpi-card">
+          <div class="kpi-label">Unused Sub Savings Estimator</div>
+          <div class="kpi-value tabular ${radar.unusedAnnualSavingsCents > 0 ? 'text-emerald' : 'text-muted'}">${esc(formatMoney(radar.unusedAnnualSavingsCents, currency))}<span class="kpi-unit">/yr</span></div>
+          <div class="kpi-meta">${
+            radar.unusedCount > 0
+              ? `${radar.unusedCount} flagged &bull; 10-yr invested: <strong>${esc(formatMoney(radar.unusedTenYearInvestedCents, currency))}</strong>`
+              : 'Flag any unused subscription below to estimate savings'
+          }</div>
+        </div>
+      </section>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Upcoming Due-Date Calendar Strip &mdash; ${esc(formatMonthLabel(activeMonth, true))}</h2>
+            <p class="card-subtitle">Chronological bill &amp; subscription timeline with 1-click duplicate-protected ledger posting.</p>
+          </div>
+          <button type="button" class="btn btn-primary" data-action="post-recurring">
+            Post Due Bills to Ledger (${radar.dueUnpostedCount} pending)
+          </button>
+        </div>
+
+        ${
+          radar.upcomingEvents.length === 0
+            ? `<div class="chart-empty">No recurring bills or subscriptions scheduled in ${esc(formatMonthLabel(activeMonth, true))}. Add one below or load the sample budget.</div>`
+            : `
+              <div class="calendar-strip">
+                ${radar.upcomingEvents
+                  .map(
+                    (ev) => `
+                      <div class="cal-event-card ${ev.posted ? 'is-posted' : 'is-due'} ${ev.flaggedUnused ? 'is-unused' : ''}">
+                        <div class="cal-event-top">
+                          <span class="cal-day-pill tabular">Day ${ev.dayOfMonth}</span>
+                          <span class="badge ${ev.posted ? 'badge-healthy' : 'badge-warning'}">${ev.posted ? 'Posted' : 'Due'}</span>
+                        </div>
+                        <div class="cal-event-name">${esc(ev.name)}</div>
+                        <div class="cal-event-amount tabular ${ev.type === 'income' ? 'text-emerald' : ''}">
+                          ${ev.type === 'income' ? '+' : '-'}${esc(formatMoney(ev.amountCents, currency))}
+                        </div>
+                        <div class="cal-event-meta">
+                          <span class="cadence-pill">${esc(ev.cadence)}</span>
+                          ${ev.flaggedUnused ? '<span class="badge badge-overspent">Unused?</span>' : ev.isSubscription ? '<span class="tag-chip">Sub</span>' : ''}
+                        </div>
+                      </div>
+                    `
+                  )
+                  .join('')}
+              </div>
+            `
+        }
+      </div>
+
+      <div class="card" style="margin-bottom:20px;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Recurring Bills &amp; Subscription Ledger</h2>
+            <p class="card-subtitle">Flag unused subscriptions to calculate annual savings and 10-year compounded opportunity cost.</p>
+          </div>
+        </div>
+
+        ${
+          this.state.recurringTemplates.length === 0
+            ? `<div class="chart-empty">No recurring templates configured yet.</div>`
+            : `
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Bill / Subscription</th>
+                      <th>Cadence &amp; Schedule</th>
+                      <th>Category / Account</th>
+                      <th style="text-align:right">Cycle Cost</th>
+                      <th style="text-align:right">Annual Burn</th>
+                      <th>Status</th>
+                      <th style="text-align:right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${this.state.recurringTemplates
+                      .map((r) => {
+                        const cadence = normalizeCadence(r.cadence);
+                        const days = getScheduledDaysInMonth(r, activeMonth);
+                        const posted = r.postedMonths.includes(activeMonth);
+                        const annualCents = computeAnnualizedCents(r);
+                        const env = envMap.get(r.categoryId);
+                        const acct = acctMap.get(r.accountId || DEFAULT_ACCOUNT_ID);
+                        const scheduleLabel =
+                          cadence === 'annual'
+                            ? `${MONTH_OPTIONS[(r.annualMonth ?? 1) - 1] || 'Jan'} Day ${r.dayOfMonth}`
+                            : cadence === 'biweekly'
+                              ? `Biweekly (Day ${r.dayOfMonth}${r.dayOfMonth <= 14 ? ` & ${r.dayOfMonth + 14}` : ''})`
+                              : `Monthly (Day ${r.dayOfMonth})`;
+                        const statusHtml = !r.active
+                          ? '<span class="badge badge-neutral">Paused</span>'
+                          : days.length === 0
+                            ? '<span class="badge badge-neutral">Not Due</span>'
+                            : posted
+                              ? '<span class="badge badge-healthy">Posted</span>'
+                              : '<span class="badge badge-warning">Due</span>';
+                        return `
+                          <tr class="${r.flaggedUnused ? 'row-flagged-unused' : ''}">
+                            <td>
+                              <div style="font-weight:600">${esc(r.name)}</div>
+                              ${r.isSubscription ? '<span class="tag-chip">Subscription</span>' : ''}
+                              ${r.flaggedUnused ? '<span class="badge badge-overspent">Flagged Unused</span>' : ''}
+                            </td>
+                            <td>
+                              <span class="cadence-pill">${esc(cadence)}</span>
+                              <div class="text-muted" style="font-size:12px;margin-top:2px;">${esc(scheduleLabel)}</div>
+                            </td>
+                            <td>
+                              <div>${esc(r.type === 'income' ? 'Income' : env?.name || r.categoryId)}</div>
+                              <small class="text-muted">${esc(acct?.name || 'Checking')}</small>
+                            </td>
+                            <td class="tabular" style="text-align:right;font-weight:700">${esc(formatMoney(r.amountCents, currency))}</td>
+                            <td class="tabular" style="text-align:right;font-weight:700">${esc(formatMoney(annualCents, currency))}/yr</td>
+                            <td>${statusHtml}</td>
+                            <td style="text-align:right">
+                              <div class="row-actions">
+                                ${
+                                  r.type === 'expense'
+                                    ? `<button type="button" class="btn btn-sm ${r.flaggedUnused ? 'is-toggle-on' : ''}" data-action="toggle-recurring-unused" data-id="${esc(r.id)}" title="Flag as unused to include in savings estimator">${r.flaggedUnused ? 'Keep' : 'Unused?'}</button>`
+                                    : ''
+                                }
+                                <button type="button" class="btn btn-sm" data-action="toggle-recurring-active" data-id="${esc(r.id)}">${r.active ? 'Pause' : 'Resume'}</button>
+                                <button type="button" class="btn btn-danger btn-sm" data-action="delete-recurring" data-id="${esc(r.id)}">Remove</button>
+                              </div>
+                            </td>
+                          </tr>
+                        `;
+                      })
+                      .join('')}
+                  </tbody>
+                </table>
+              </div>
+            `
+        }
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Log Recurring Bill or Subscription</h2>
+            <p class="card-subtitle">Track monthly, biweekly, or annual bills (Netflix, Rent, Internet, Gym, Cloud).</p>
+          </div>
+        </div>
         <form data-form="add-recurring" class="form-grid">
-          <div class="field"><label>Template Name</label><input name="name" placeholder="Rent / Payroll / Netflix" required /></div>
-          <div class="field"><label>Amount</label><input name="amount" placeholder="1200.00" required /></div>
+          <div class="field">
+            <label for="recurring-name-input">Bill / Subscription Name</label>
+            <input id="recurring-name-input" name="name" placeholder="Netflix, Rent, Fiber Internet, Gym..." required />
+          </div>
+          <div class="field">
+            <label>Amount (per cycle)</label>
+            <input name="amount" placeholder="22.99" required />
+          </div>
+          <div class="field">
+            <label>Cadence</label>
+            <select name="cadence">
+              <option value="monthly">Monthly (12x/yr)</option>
+              <option value="biweekly">Biweekly (26x/yr)</option>
+              <option value="annual">Annual (1x/yr)</option>
+            </select>
+          </div>
           <div class="field">
             <label>Type</label>
             <select name="type">
@@ -1542,8 +2426,31 @@ export class LedgerMatrixApp {
               ${this.state.envelopes.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}
             </select>
           </div>
-          <div class="field"><label>Day of Month (1-28)</label><input name="day" type="number" min="1" max="28" value="1" required /></div>
-          <div class="field" style="justify-content:flex-end;"><button type="submit" class="btn">Add Template</button></div>
+          <div class="field">
+            <label>Account</label>
+            <select name="accountId">
+              ${accounts.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}
+            </select>
+          </div>
+          <div class="field">
+            <label>Day of Month (1-28)</label>
+            <input name="day" type="number" min="1" max="28" value="1" required />
+          </div>
+          <div class="field">
+            <label>Renewal Month (if Annual)</label>
+            <select name="annualMonth">
+              ${MONTH_OPTIONS.map(
+                (m, idx) =>
+                  `<option value="${idx + 1}" ${idx + 1 === activeMonthNum ? 'selected' : ''}>${m}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="field" style="justify-content:center;">
+            <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" name="isSubscription" checked /> Subscription Radar Item</label>
+          </div>
+          <div class="field" style="justify-content:flex-end;">
+            <button type="submit" class="btn btn-primary">Add Recurring Bill</button>
+          </div>
         </form>
       </div>
     `;
@@ -1744,17 +2651,20 @@ export class LedgerMatrixApp {
   private renderForecastTab(snapshot: ReturnType<typeof computeMonthlyBudgetSnapshot>): string {
     const currency = this.state.settings.currency;
     const baselineIncome = snapshot.incomeCents;
-    const forecastPoints = computeNetWorthForecast({
+    // Exclude investments/emergency transfers from core living expenses when estimating FIRE spend
+    const coreExpenses =
+      snapshot.essentialSpendCents > 0
+        ? Math.max(snapshot.essentialSpendCents, snapshot.totalExpenseCents)
+        : snapshot.totalExpenseCents;
+
+    const fire = computeFireProjection({
       startMonth: this.state.settings.activeMonth,
       monthlyIncomeCents: baselineIncome,
+      monthlyExpensesCents: coreExpenses,
       assumptions: this.state.forecast,
       debts: this.state.debts,
-      extraDebtPaymentCents: this.state.settings.extraDebtPaymentCents,
-      horizonMonths: 12
+      extraDebtPaymentCents: this.state.settings.extraDebtPaymentCents
     });
-    const startPt = forecastPoints[0]!;
-    const endPt = forecastPoints[forecastPoints.length - 1]!;
-    const deltaNw = endPt.netWorthCents - startPt.netWorthCents;
 
     const runway = computeEmergencyRunway(
       this.state.forecast.liquidCashCents,
@@ -1762,31 +2672,87 @@ export class LedgerMatrixApp {
       this.state.forecast.targetRunwayMonths
     );
     const hasRunwayData = runway.monthlyEssentialExpensesCents > 0;
+    const swr = this.state.forecast.safeWithdrawalRatePct ?? 4.0;
+    const inflation = this.state.forecast.inflationPct ?? 2.5;
+    const horizonYears = this.state.forecast.horizonYears ?? 20;
 
     return `
       <div class="card" style="margin-bottom:20px;">
         <div class="card-header">
           <div>
-            <h2 class="card-title">12-Month Net-Worth & Savings Runway Forecast</h2>
+            <h2 class="card-title">FIRE / Net-Worth Projection &amp; What-If Simulator</h2>
             <p class="card-subtitle">${
-              baselineIncome > 0
-                ? `Compounding model based on ${esc(formatMoney(baselineIncome, currency))}/mo active income, expected return, and debt payoff.`
-                : 'Add an income transaction or set cash & investment balances below to model your 12-month trajectory.'
+              baselineIncome > 0 || fire.startingNetWorthCents > 0
+                ? `Compounding ${horizonYears}-year trajectory · Real return ${fire.realAnnualReturnPct.toFixed(2)}% (Nominal ${fire.nominalAnnualReturnPct.toFixed(1)}% vs ${inflation.toFixed(1)}% inflation) · Saving ${esc(formatMoney(fire.monthlySavingsCents, currency))}/mo`
+                : 'Add income, cash, or investment balances below (or load the sample budget) to project your Financial Independence date.'
             }</p>
           </div>
-          <span class="badge ${deltaNw > 0 ? 'badge-healthy' : 'badge-neutral'} tabular">12-Mo Change: ${esc(
-            deltaNw === 0 ? formatMoney(0, currency) : formatMoney(deltaNw, currency, { signed: true })
-          )}</span>
+          <div class="swr-preset-group" role="group" aria-label="Safe Withdrawal Rate Presets">
+            <span class="text-muted" style="font-size:12px;font-weight:600;">SWR:</span>
+            <button type="button" class="btn btn-sm ${Math.abs(swr - 3.5) < 0.05 ? 'is-toggle-on' : ''}" data-action="set-swr" data-value="3.5">3.5% Conservative</button>
+            <button type="button" class="btn btn-sm ${Math.abs(swr - 4.0) < 0.05 ? 'is-toggle-on' : ''}" data-action="set-swr" data-value="4.0">4.0% Classic</button>
+          </div>
         </div>
 
-        <div class="three-col-grid" style="margin-bottom:16px;">
+        <div class="pill-summary" style="margin-top:0;margin-bottom:18px;">
+          <div class="stat-pill">
+            <small>Projected FI Date (${swr.toFixed(1)}% SWR)</small>
+            <strong class="tabular ${fire.fiDate ? 'text-emerald' : 'text-muted'}">${
+              fire.fiDate
+                ? `${esc(formatMonthLabel(fire.fiDate, true))} (${fire.yearsToFi?.toFixed(1)} yr)`
+                : '—'
+            }</strong>
+            <div class="kpi-meta">${
+              fire.fiTargetCents > 0
+                ? `Target: ${esc(formatMoney(fire.fiTargetCents, currency))} (${(100 / swr).toFixed(1)}x spend)`
+                : 'Add income/expenses to compute FI target'
+            }</div>
+          </div>
+          <div class="stat-pill">
+            <small>Coast-FIRE Status (${horizonYears}-Yr Horizon)</small>
+            <strong class="tabular ${fire.isCoastFireToday ? 'text-emerald' : fire.coastFireDate ? 'text-cyan' : 'text-muted'}">${
+              fire.fiTargetCents === 0
+                ? '—'
+                : fire.isCoastFireToday
+                  ? 'Coast-FIRE Reached!'
+                  : fire.coastFireDate
+                    ? `Coast by ${esc(formatMonthLabel(fire.coastFireDate, true))}`
+                    : `Need ${esc(formatMoney(fire.coastFireTargetTodayCents, currency))}`
+            }</strong>
+            <div class="kpi-meta">Coast number today: ${esc(formatMoney(fire.coastFireTargetTodayCents, currency))}</div>
+          </div>
+          <div class="stat-pill">
+            <small>Year-${horizonYears} Net Worth (Real)</small>
+            <strong class="tabular ${fire.endingRealNetWorthCents > 0 ? 'text-emerald' : ''}">${esc(formatMoney(fire.endingRealNetWorthCents, currency))}</strong>
+            <div class="kpi-meta tabular">Nominal: ${esc(formatMoney(fire.endingNominalNetWorthCents, currency))}</div>
+          </div>
+          <div class="stat-pill">
+            <small>Emergency Runway</small>
+            <strong class="tabular ${hasRunwayData ? '' : 'text-muted'}">${hasRunwayData ? `${runway.runwayMonths.toFixed(1)} / ${runway.targetRunwayMonths} mo` : '—'}</strong>
+            <div class="kpi-meta">${!hasRunwayData ? 'No data yet' : runway.gapCents === 0 ? 'Fully funded!' : `Gap: ${esc(formatMoney(runway.gapCents, currency))}`}</div>
+          </div>
+        </div>
+
+        <div class="fire-sliders-grid">
           <div>
-            <div class="slider-row"><span>Savings Rate</span><strong class="tabular text-emerald">${this.state.forecast.savingsRatePct}%</strong></div>
+            <div class="slider-row"><span>Projection Horizon</span><strong class="tabular text-cyan">${horizonYears} Years</strong></div>
+            <input type="range" min="1" max="30" step="1" value="${horizonYears}" data-bind="forecast-horizon-years" />
+          </div>
+          <div>
+            <div class="slider-row"><span>Monthly Savings Rate</span><strong class="tabular text-emerald">${this.state.forecast.savingsRatePct}% (${esc(formatMoney(fire.monthlySavingsCents, currency))}/mo)</strong></div>
             <input type="range" min="0" max="80" step="1" value="${this.state.forecast.savingsRatePct}" data-bind="forecast-savings-rate" />
           </div>
           <div>
-            <div class="slider-row"><span>Annual Investment Return</span><strong class="tabular text-cyan">${this.state.forecast.annualReturnPct.toFixed(1)}%</strong></div>
+            <div class="slider-row"><span>Expected Annual Return</span><strong class="tabular text-cyan">${this.state.forecast.annualReturnPct.toFixed(1)}%</strong></div>
             <input type="range" min="0" max="15" step="0.5" value="${this.state.forecast.annualReturnPct}" data-bind="forecast-return-rate" />
+          </div>
+          <div>
+            <div class="slider-row"><span>Inflation Rate</span><strong class="tabular text-amber">${inflation.toFixed(1)}%</strong></div>
+            <input type="range" min="0" max="8" step="0.25" value="${inflation}" data-bind="forecast-inflation" />
+          </div>
+          <div>
+            <div class="slider-row"><span>Safe Withdrawal Rate (SWR)</span><strong class="tabular">${swr.toFixed(2)}%</strong></div>
+            <input type="range" min="3" max="5" step="0.25" value="${swr}" data-bind="forecast-swr" />
           </div>
           <div>
             <div class="slider-row"><span>Invest vs Cash Split</span><strong class="tabular">${this.state.forecast.investmentAllocationPct}% Invested</strong></div>
@@ -1809,13 +2775,27 @@ export class LedgerMatrixApp {
           </div>
         </div>
 
-        ${renderForecastLineChart(forecastPoints, currency)}
+        ${renderFireProjectionChart(fire, currency)}
 
-        <div class="pill-summary">
-          <div class="stat-pill"><small>Starting Net Worth</small><strong class="tabular">${esc(formatMoney(startPt.netWorthCents, currency))}</strong></div>
-          <div class="stat-pill"><small>Projected 12-Mo Net Worth</small><strong class="tabular ${endPt.netWorthCents > 0 ? 'text-emerald' : ''}">${esc(formatMoney(endPt.netWorthCents, currency))}</strong></div>
-          <div class="stat-pill"><small>Emergency Runway</small><strong class="tabular ${hasRunwayData ? '' : 'text-muted'}">${hasRunwayData ? `${runway.runwayMonths.toFixed(1)} / ${runway.targetRunwayMonths} mo` : '—'}</strong></div>
-          <div class="stat-pill"><small>Runway Gap</small><strong class="tabular ${hasRunwayData ? '' : 'text-muted'}">${!hasRunwayData ? 'No data yet' : runway.gapCents === 0 ? 'Funded!' : esc(formatMoney(runway.gapCents, currency))}</strong></div>
+        <div class="milestone-rail">
+          ${fire.milestones
+            .map(
+              (ms) => `
+                <div class="milestone-card ${ms.reached ? 'is-reached' : ''}">
+                  <div class="milestone-top">
+                    <span class="milestone-label">${esc(ms.label)}</span>
+                    <span class="badge ${ms.reached ? 'badge-healthy' : 'badge-neutral'}">${ms.reached ? 'On Track' : `> ${horizonYears} yr`}</span>
+                  </div>
+                  <div class="milestone-target tabular">${esc(formatMoney(ms.targetCents, currency))}</div>
+                  <div class="milestone-eta">${
+                    ms.reached && ms.date
+                      ? `${esc(formatMonthLabel(ms.date, true))} (Yr ${ms.yearOffset?.toFixed(1)})`
+                      : 'Outside current horizon'
+                  }</div>
+                </div>
+              `
+            )
+            .join('')}
         </div>
       </div>
 
@@ -1872,6 +2852,7 @@ export class LedgerMatrixApp {
   private renderDataTab(): string {
     const csvHeaders = this.csvWizard?.rows[0] || [];
     const previewRows = this.csvWizard ? this.csvWizard.rows.slice(1, 5) : [];
+    const activeRuleCount = this.getRules().filter((r) => r.enabled).length;
     const colOptions = (selected: number, allowNone = false) => `
       ${allowNone ? `<option value="-1" ${selected === -1 ? 'selected' : ''}>— None —</option>` : ''}
       ${csvHeaders.map((h, i) => `<option value="${i}" ${selected === i ? 'selected' : ''}>Col ${i + 1}: ${esc(h)}</option>`).join('')}
@@ -1883,7 +2864,7 @@ export class LedgerMatrixApp {
           <div class="card-header">
             <div>
               <h2 class="card-title">Smart Bank CSV Import</h2>
-              <p class="card-subtitle">RFC-4180 compliant parser with automatic column detection & debit/credit support.</p>
+              <p class="card-subtitle">RFC-4180 parser with auto column detection + ${activeRuleCount} smart keyword auto-categorization rule(s).</p>
             </div>
           </div>
           <div class="field" style="margin-bottom:14px;">
@@ -1935,8 +2916,8 @@ export class LedgerMatrixApp {
         <div class="card">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Encrypted & Plain JSON Workspace Backup</h2>
-              <p class="card-subtitle">Portable backups encrypted locally with Web Crypto AES-256-GCM + PBKDF2.</p>
+              <h2 class="card-title">Encrypted &amp; Plain JSON Workspace Backup</h2>
+              <p class="card-subtitle">Portable v2.0 backups encrypted locally with Web Crypto AES-256-GCM + PBKDF2.</p>
             </div>
           </div>
 
@@ -1959,7 +2940,7 @@ export class LedgerMatrixApp {
           </div>
 
           <div style="border-top:1px solid var(--border-subtle);padding-top:14px;display:flex;gap:10px;flex-wrap:wrap;">
-            <button type="button" class="btn" data-action="load-demo">Load 6-Month Sample Budget</button>
+            <button type="button" class="btn" data-action="load-demo">Load Sample Budget</button>
             <button type="button" class="btn btn-danger" data-action="reset-blank">Reset to Blank Workspace</button>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import type { WorkspaceState } from '../types.js';
+import { createDefaultAccounts, createDefaultCategorizationRules } from '../engines/accounts.js';
 
 export interface EncryptedWorkspaceEnvelope {
   format: 'ledgermatrix-encrypted-v1';
@@ -129,25 +130,34 @@ export function parsePlainWorkspaceBackup(rawJson: string): WorkspaceState {
   }
 
   return {
-    version: typeof parsed.version === 'number' ? parsed.version : 1,
+    version: typeof parsed.version === 'number' ? Math.max(2, parsed.version) : 2,
     settings: {
       currency: parsed.settings.currency ?? 'USD',
       theme: parsed.settings.theme ?? 'dark',
       activeMonth: parsed.settings.activeMonth ?? new Date().toISOString().slice(0, 7),
       extraDebtPaymentCents: Math.round(parsed.settings.extraDebtPaymentCents ?? 0)
     },
+    accounts:
+      Array.isArray(parsed.accounts) && parsed.accounts.length > 0
+        ? parsed.accounts
+        : createDefaultAccounts({ zeroBalance: true }),
+    rules: Array.isArray(parsed.rules) ? parsed.rules : createDefaultCategorizationRules(),
     envelopes: parsed.envelopes,
     transactions: parsed.transactions,
     recurringTemplates: Array.isArray(parsed.recurringTemplates) ? parsed.recurringTemplates : [],
     debts: Array.isArray(parsed.debts) ? parsed.debts : [],
     goals: Array.isArray(parsed.goals) ? parsed.goals : [],
-    forecast: parsed.forecast ?? {
+    forecast: {
       liquidCashCents: 0,
       investmentBalanceCents: 0,
       savingsRatePct: 20,
       annualReturnPct: 7,
       investmentAllocationPct: 70,
-      targetRunwayMonths: 6
+      targetRunwayMonths: 6,
+      horizonYears: 20,
+      inflationPct: 2.5,
+      safeWithdrawalRatePct: 4.0,
+      ...(parsed.forecast ?? {})
     }
   };
 }

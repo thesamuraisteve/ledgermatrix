@@ -15,8 +15,12 @@ export function loadWorkspace(): WorkspaceState {
     }
     const fallback = createEmptyWorkspace();
     return {
-      version: parsed.version ?? 1,
+      version: Math.max(2, parsed.version ?? 2),
       settings: { ...fallback.settings, ...parsed.settings },
+      accounts: Array.isArray(parsed.accounts) && parsed.accounts.length > 0
+        ? parsed.accounts
+        : fallback.accounts,
+      rules: Array.isArray(parsed.rules) ? parsed.rules : fallback.rules,
       envelopes: parsed.envelopes.length > 0 ? parsed.envelopes : fallback.envelopes,
       transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
       recurringTemplates: Array.isArray(parsed.recurringTemplates) ? parsed.recurringTemplates : [],

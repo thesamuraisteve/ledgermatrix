@@ -1,6 +1,6 @@
-# LedgerMatrix
+# LedgerMatrix v2.0
 
-Local-first personal budget planner, net-worth tracker, and Snowball vs. Avalanche debt simulator.
+Local-first personal budget command center: multi-account ledger, Recurring Bills & Subscription Radar, 30-year FIRE / Coast-FIRE net-worth simulator, and Snowball vs. Avalanche debt optimizer.
 
 **[Launch Live App](https://thesamuraisteve.github.io/ledgermatrix/)** · [Report a Bug](https://github.com/thesamuraisteve/ledgermatrix/issues) · [MIT License](LICENSE) · Zero Runtime Dependencies
 
@@ -52,22 +52,24 @@ You have **three easy ways** to fix this:
 </details>
 
 <details>
-<summary><strong>Key Features</strong></summary>
+<summary><strong>What's New in v2.0 &amp; Key Features</strong></summary>
 
-- Starts completely clean at `$0.00` (with a one-click sample dataset toggle if you want to explore first).
-- Track income, recurring bills, categorized expenses, savings goals, and monthly cashflow surplus.
-- Interactive Snowball vs. Avalanche debt payoff simulator with unified SVG comparison charts showing exact interest saved and payoff dates.
-- Export and import JSON/CSV backups locally — your financial data never leaves your browser.
+- **Clean `$0.00` Start + 1-Click Sample Budget:** Starts completely blank with zero tracking, or load a 6-month v2.0 sample dataset with one click.
+- **Recurring Bills &amp; Subscription Radar (`src/engines/recurring.ts`):** Track monthly, biweekly, and annual bills/subscriptions with an upcoming due-date calendar strip, annual burn projection (`$X/yr`), **1-click "Post Due Bills to Ledger"**, and an unused-subscription savings estimator (including 10-year compounded opportunity cost).
+- **FIRE / Coast-FIRE &amp; 1–30 Year Net-Worth Simulator (`src/engines/forecast.ts`):** Interactive compound SVG trajectory chart with sliders for horizon (1–30 yrs), monthly savings rate, expected return, inflation, and Safe Withdrawal Rate (`3.5%` / `4.0%`), showing exact projected FI Date and pinned `$100k`, `$250k`, `$500k`, and `FI Target` milestones.
+- **Multi-Account Support &amp; Smart Keyword Rules (`src/engines/accounts.ts`):** Track `Checking`, `Savings`, `Credit Card`, and `Investment` balances on Overview and Transactions, plus customizable keyword auto-categorization rules (`uber`, `woolworths/trader joes`, `netflix`, etc.) for both manual entry and bank CSV imports.
+- **Command Palette (`Ctrl+K`) &amp; Debt Optimizer:** Instant keyboard-driven quick actions (`Add Transaction`, `Log Recurring Bill`, `Switch Currency`, `Export Encrypted Backup`, `Load Sample`), interactive Snowball vs. Avalanche debt comparison, and AES-256-GCM encrypted local JSON backups.
 
 </details>
 
 <details>
-<summary><strong>Development & Test Scripts</strong></summary>
+<summary><strong>Development &amp; Test Scripts</strong></summary>
 
 ```bash
 npm run dev        # Start local dev server
-npm run build      # Build production bundle
-npm test           # Run budget and debt amortization tests
+npm run typecheck  # Strict TypeScript type-checking
+npm run build      # Build zero-dependency production bundle
+npm test           # Run budget, recurring radar, FIRE, rules & debt unit tests
 ```
 
 </details>
